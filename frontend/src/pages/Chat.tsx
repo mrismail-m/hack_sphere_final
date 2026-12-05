@@ -193,6 +193,7 @@ export default function Chat() {
     <main className="sim">
       <header className="toolbar">
         <h1>Shop chat simulator</h1>
+        <a href="/owner">Orders board</a>
         <div className="customer-field">
           <label htmlFor="customer">Customer</label>
           <select id="customer" value={selection} disabled={busy || recording} onChange={event => {

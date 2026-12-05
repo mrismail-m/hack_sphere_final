@@ -5,7 +5,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: Object.fromEntries(
-      ['/sim/session', '/sim/inbound', '/sim/events', '/sim/documents', '/health']
+      ['/sim/session', '/sim/inbound', '/sim/events', '/sim/documents', '/api', '/health']
         .map(path => [path, 'http://127.0.0.1:8000']),
     ),
   },
