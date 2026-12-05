@@ -11,9 +11,10 @@ from sqlmodel import Session, select
 
 from backend.app.config import get_settings
 from backend.app.domain import questions as Q
+from backend.app.domain import risk
 from backend.app.domain.confirm import is_pure_confirmation, is_pure_no
 from backend.app.domain.contracts import DomainEvent, DomainResult, Option, ReplyPlan, TurnContext
-from backend.app.domain.credit import check_credit
+from backend.app.domain.credit import check_credit, is_new_number
 from backend.app.domain.fsm import PRE_CONFIRM, get_convo, transition_convo, transition_order
 from backend.app.domain.ids import next_order_id
 from backend.app.domain.ledger import balance_paisa, post_sale
@@ -60,6 +61,8 @@ class Turn:
         self.events: list[DomainEvent] = []
         self.flags: list[str] = []
         self.touched: set[str] = set()
+        self.text: str | None = ctx.raw_text
+        self.replace_existing = False
 
     # ---------- helpers ----------
 
@@ -135,14 +138,49 @@ class Turn:
         answer = getattr(ex, "answer_to_pending", None)
         text = self.ctx.raw_text or getattr(ex, "transcript", None)
         hint = getattr(ex, "payment_hint", None)
+        stated = getattr(ex, "stated_amount_rs", None)
+        self.text = text
         self.maybe_greet(intent)
 
+        # Keyword backstops (arch §4) run whatever the LLM said.
+        hits = risk.keyword_hits(text)
+        if "human" in hits:
+            intent = "request_human"
+        elif "complaint" in hits and intent not in OWNER_INTENTS:
+            intent = "complaint"
+        elif "price_dispute" in hits and intent not in OWNER_INTENTS:
+            intent = "price_dispute"
+        if "credit" in hits:
+            hint = "credit"
+        if "history" in hits and not lines and intent in ORDER_INTENTS:
+            intent = "repeat_last"
+
         q = Q.asked(self.s, self.ctx.customer_id)
+        burst = risk.record_inbound(get_convo(self.s, self.ctx.customer_id), self.ctx.now)
+
+        if risk.injection_suspect(text):
+            # Items are still captured for the owner; nothing in the text can act on prices or approvals.
+            order = self.draft(hint) if lines else self.open_order()
+            if order is not None:
+                Q.supersede(self.s, self.ctx.customer_id)
+                for line in lines:
+                    self.add_line(order, _line_dict(line))
+            self.route_owner(["INJECTION_SUSPECT"], "injection", order)
+            return
+        # A clean answer to the question on screen is never "frustration", however fast it came.
+        if q and not lines and not edits and not risk.caps_angry(text) and self.answer_text(q, answer, text):
+            return
+        if risk.negative_sentiment(text, burst, q is not None):
+            self.route_owner(["NEGATIVE_SENTIMENT"], "sentiment", self.open_order())
+            return
         if q and not lines and not edits and self.answer_text(q, answer, text):
             return
 
         if intent in OWNER_INTENTS:
-            self.to_owner(OWNER_INTENTS[intent], intent)
+            self.owner_intent(intent, lines)
+            return
+        if hint == "credit" and (lines or stated) and is_new_number(self.customer, self.ctx.now):
+            self.new_number_credit(lines, hint, stated)
             return
         if intent in ("repeat_last", "repeat_usual"):
             self.propose_history(intent, hint)
@@ -163,11 +201,16 @@ class Turn:
             self.cancel_open()
             return
         if lines and (intent in ORDER_INTENTS or q is not None):
+            line_dicts = [_line_dict(line) for line in lines]
+            if self.duplicate(line_dicts):
+                return
             order = self.draft(hint)
-            # New lines replace any open "what to change?" question; a pending confirm is now stale.
-            Q.supersede(self.s, self.ctx.customer_id, ("what_change", "confirm"))
-            for line in lines:
-                self.add_line(order, _line_dict(line))
+            # "haan lekin rice 5 kg" / an edit: a line for an item already in the draft sets its quantity.
+            self.replace_existing = intent in ("answer", "edit_order") or (q is not None and q.kind == "confirm")
+            # New lines replace open free-text questions; a pending confirm is now stale.
+            Q.supersede(self.s, self.ctx.customer_id, ("what_change", "confirm", "low_confidence"))
+            for line in line_dicts:
+                self.add_line(order, line)
             self.advance(order)
             return
         if q:
@@ -189,6 +232,12 @@ class Turn:
 
     def add_line(self, order: Order, line: dict) -> None:
         item = (line.get("item") or line.get("raw_span") or "").strip()
+        if risk.low_confidence(line.get("confidence"), self.ctx.stt_confidence):
+            # Never guess a line we could not read or hear clearly: ask about this line only.
+            self.flags.append("LOW_CONFIDENCE")
+            self.ask(order, Q.Issue("low_confidence", "ask_low_confidence_line",
+                                    {"raw_span": line.get("raw_span") or item}, [], {"line": line}))
+            return
         m = match_item(self.s, item, self.ctx.customer_id, line.get("brand"), bool(line.get("is_history_ref")))
         self.flags += m.flags
         self.span("catalog_match", {"item": item}, {"decision": m.decision, "sku": m.sku, "method": m.method,
@@ -267,14 +316,32 @@ class Turn:
 
     def place(self, order: Order, product: Product, qty_base: int, display: tuple[str, str] | None, method: str,
               score: float | None, line: dict, history: HistoryLine | None = None,
-              substituted_from: str | None = None) -> None:
-        """Stock check, then add to the draft. Out of stock -> substitute question; short -> offer what's left."""
+              substituted_from: str | None = None, sanity_ok: bool = False) -> None:
+        """Quantity sanity, stock check, then add to the draft. Out of stock -> substitute question; short -> offer what's left."""
         sku = product.sku
+        if self.replace_existing:
+            for ln in lines_of(self.s, order.id, 0):
+                if ln.sku == sku:
+                    self.s.delete(ln)
+            self.s.flush()
         already = sum(ln.qty_base for ln in lines_of(self.s, order.id, 0) if ln.sku == sku)
         available = available_base(self.s, sku)
         disp = display or (None, None)
         ctx = {"line": line, "sku": sku, "method": method, "score": score, "qty_base": qty_base,
                "display": list(disp), "substituted_from": substituted_from}
+        if not sanity_ok:
+            suggested = risk.qty_sanity(self.s, self.customer, product, qty_base)
+            if suggested is not None:  # FR-6.1: checked before stock, per customer type
+                self.flags.append("QTY_SANITY")
+                asked_disp = self.qty_display(qty_base, product, *disp)
+                sugg_disp = self.qty_display(suggested, product)
+                self.ask(order, Q.Issue("qty_sanity", "ask_qty_sanity",
+                                        {"item_name": product.name_en, "asked": {"qty_display": asked_disp},
+                                         "suggested": {"qty_display": sugg_disp}},
+                                        [Q.Opt("suggested", _short(sugg_disp, BUTTON_TITLE)),
+                                         Q.Opt("asked", _short(asked_disp, BUTTON_TITLE))],
+                                        {**ctx, "suggested": suggested}))
+                return
         self.span("stock_check", {"sku": sku, "qty_base": qty_base + already}, {"available": available})
         if available - already <= 0:
             self.flags.append("OUT_OF_STOCK")
@@ -337,6 +404,10 @@ class Turn:
         if h is not None:
             if h.status == "open":
                 if h.kind != "confirm":
+                    if risk.clarification_cap_reached(convo):
+                        # The bot keeps failing on this order: hand over instead of asking again.
+                        self.route_owner(["CLARIFICATION_CAP"], "cap", order)
+                        return
                     convo.clarification_count += 1
                 Q.mark_asked(self.s, h)
             if h.kind == "confirm":
@@ -356,7 +427,20 @@ class Turn:
 
     def summarize(self, order: Order) -> None:
         total = reprice_draft(self.s, order.id)
-        credit = check_credit(self.s, self.customer, total, order.payment_mode or "credit")
+        lines_now = lines_of(self.s, order.id, 0)
+        order.content_hash = risk.content_hash([(ln.sku, ln.qty_base) for ln in lines_now])
+        self.s.add(order)
+        mode = order.payment_mode or "credit"
+        if mode == "credit" and "OWNER_APPROVED_CREDIT" not in (order.flags or []):
+            flags = []
+            if is_new_number(self.customer, self.ctx.now):
+                flags.append("NEW_NUMBER_CREDIT")  # D-017: never extend credit to an unknown number
+            if risk.high_value_credit(self.customer, total):
+                flags.append("HIGH_VALUE_CREDIT")
+            if flags:
+                self.route_owner(flags, "credit", order, proposed={"action": "approve_credit", "total": total})
+                return
+        credit = check_credit(self.s, self.customer, total, mode)
         self.span("credit_check", {"total": total, "payment_mode": order.payment_mode},
                   {"ok": credit.ok, "balance_after": credit.balance_after_paisa})
         if not credit.ok:
@@ -419,6 +503,9 @@ class Turn:
         if key is not None and key in keys:
             self.apply(q, key)
             return True
+        if q.kind == "low_confidence" and (kind == "yes" or is_pure_confirmation(text)):
+            self.apply(q, "yes")
+            return True
         if not keys and q.kind in ("quantity", "unit_ambiguous"):
             phrase = text or " ".join(str(x) for x in (getattr(answer, "quantity", None),
                                                        getattr(answer, "unit", None)) if x is not None)
@@ -438,6 +525,29 @@ class Turn:
 
         if k == "confirm":
             {"confirm": self.confirm, "edit": self.ask_what_change, "cancel": self.cancel_order}[key](order)
+            return
+        if k == "duplicate":
+            if ctx.get("target_open"):
+                self.advance(order)  # never double a draft's lines: carry on with the one order
+            elif key == "yes":
+                new_order = self.draft()
+                for ln in ctx.get("lines", []):
+                    self.add_line(new_order, ln)
+                self.advance(new_order)
+            else:
+                self.set_convo("idle")
+                self.say("cancelled", {"order_id": None, "duplicate_of": order.id})
+            return
+        if k == "qty_sanity":
+            qty = ctx["suggested"] if key == "suggested" else ctx["qty_base"]
+            display = None if key == "suggested" else (tuple(ctx["display"]) if ctx["display"][0] else None)
+            self.place(order, self.product(ctx["sku"]), qty, display, ctx["method"], ctx.get("score"), line,
+                       substituted_from=ctx.get("substituted_from"), sanity_ok=True)
+            self.advance(order)
+            return
+        if k == "low_confidence":
+            self.add_line(order, {**line, "confidence": 1.0})  # customer confirmed what we read
+            self.advance(order)
             return
         if k == "item_choice":
             if key != "skip":
@@ -464,11 +574,11 @@ class Turn:
             if key == "yes":
                 self.place(order, self.product(ctx["sub_sku"]), ctx["qty_base"], tuple(ctx["display"]) if
                            ctx["display"][0] else None, ctx["method"], ctx.get("score"), line,
-                           substituted_from=ctx["sku"])
+                           substituted_from=ctx["sku"], sanity_ok=True)
         elif k == "exceeds_stock":
             if key == "take" and ctx.get("available", 0) > 0:
                 self.place(order, self.product(ctx["sku"]), ctx["available"], None, ctx["method"],
-                           ctx.get("score"), line, substituted_from=ctx.get("substituted_from"))
+                           ctx.get("score"), line, substituted_from=ctx.get("substituted_from"), sanity_ok=True)
         elif k == "history_confirm":
             if key == "yes":
                 for h in ctx.get("lines", []):
@@ -486,7 +596,8 @@ class Turn:
                 self.ask_what_change(order)
                 return
             else:
-                self.to_owner("CREDIT_LIMIT_EXCEEDED", "credit", order)
+                self.route_owner(["CREDIT_LIMIT_EXCEEDED"], "credit", order,
+                                 proposed={"action": "approve_credit", "total": data.get("facts", {}).get("total")})
                 return
         self.advance(order)
 
@@ -577,20 +688,111 @@ class Turn:
         self.touched.add(order.id)
         self.cancel_order(order)
 
-    def to_owner(self, kind: str, reason: str, order: Order | None = None) -> None:
-        """Owner-routed: decision row + holding reply; no promises (arch §10). Risk details come in U7."""
-        order = order or self.open_order()
-        d = Decision(order_id=order.id if order else None, customer_id=self.ctx.customer_id, kind=kind,
-                     flags=[kind], status="open")
+    def route_owner(self, flags: list[str], reason: str, order: Order | None, linked_order_id: str | None = None,
+                    proposed: dict | None = None, items: list[str] | None = None) -> None:
+        """Owner-routed flags (arch §10): one decision row carrying every flag + a holding reply, no promises.
+
+        Pausing flags hold the open order for the owner; others (complaint, dispute, question) leave it running
+        and re-send the pending question after the holding reply.
+        """
+        pause = bool(set(flags) & risk.PAUSING_FLAGS)
+        target = linked_order_id or (order.id if order else None)
+        parts = [", ".join(flags)]
+        if items:
+            parts.append("items: " + ", ".join(items))
+        if target:
+            parts.append(f"order {target}")
+        if self.text:
+            parts.append("customer said: " + (risk.redact(self.text) or ""))
+        d = Decision(order_id=target, customer_id=self.ctx.customer_id, kind=flags[0], flags=flags,
+                     summary_redacted=" | ".join(parts), proposed_action_json=proposed or {}, status="open")
         self.s.add(d)
         self.s.flush()
-        self.flags.append(kind)
-        if order is not None:
-            Q.supersede(self.s, self.ctx.customer_id)
-            self.set_status(order, "owner_review")
-        self.set_convo("awaiting_owner")
-        self.events.append(DomainEvent("decision_created", {"decision_id": d.id, "kind": kind}))
+        self.flags += flags
+        self.events.append(DomainEvent("decision_created", {"decision_id": d.id, "kind": flags[0], "flags": flags}))
+        self.span("escalation_check", {"flags": flags}, {"decision_id": d.id, "pause": pause}, flags)
         self.say("holding_owner", {"reason": reason})
+        if pause:
+            if order is not None and order.status in PRE_CONFIRM:
+                Q.supersede(self.s, self.ctx.customer_id)
+                self.set_status(order, "owner_review")
+            self.set_convo("awaiting_owner")
+        else:
+            self.resend_pending()
+
+    def owner_intent(self, intent: str, lines: list) -> None:
+        flag = OWNER_INTENTS[intent]
+        skus, names = set(), []
+        for line in lines:
+            ld = _line_dict(line)
+            m = match_item(self.s, ld.get("item") or "", self.ctx.customer_id, ld.get("brand"))
+            picked = [m.sku] if m.sku else [c.sku for c in m.candidates if m.decision != UNKNOWN]
+            for sku in picked:
+                skus.add(sku)
+                names.append(self.product(sku).name_en)
+        linked = None
+        if flag == "COMPLAINT":  # link the most recent real order containing the item (arch §10)
+            o = risk.complaint_order(self.s, self.ctx.customer_id, skus)
+            linked = o.id if o else None
+        proposed = {"action": "review", "skus": sorted(skus)}
+        if flag == "PRICE_DISPUTE":
+            proposed["current_prices"] = {sku: current_price_paisa(self.s, sku) for sku in sorted(skus)}
+        self.route_owner([flag], intent, self.open_order(), linked_order_id=linked, proposed=proposed, items=names)
+
+    def new_number_credit(self, lines: list, hint: str, stated_rs: int | None) -> None:
+        """Credit asked by a number the shop does not know (FR-6.4): capture the basket, route to the owner."""
+        order = None
+        total = 0
+        if lines:
+            order = self.draft(hint)
+            for line in lines:
+                self.add_line(order, _line_dict(line))
+            total = reprice_draft(self.s, order.id)
+        amount = max(total, (stated_rs or 0) * 100)
+        flags = ["NEW_NUMBER_CREDIT"] + (["HIGH_VALUE_CREDIT"] if risk.high_value_credit(self.customer, amount)
+                                         else [])
+        self.route_owner(flags, "credit", order,
+                         proposed={"action": "approve_credit", "total": total, "stated_amount_rs": stated_rs})
+
+    def duplicate(self, lines: list[dict]) -> bool:
+        """DUPLICATE_SUSPECT (FR-6.3): same basket / text / media within the window -> one yes/no question,
+        and no second order unless the customer says so."""
+        pairs = self.prematch(lines)
+        target = risk.duplicate_target(self.s, self.ctx.customer_id, self.ctx.now,
+                                       risk.content_hash(pairs) if pairs else None,
+                                       self.ctx.raw_text_hash, self.ctx.media_sha256)
+        if target is None:
+            return False
+        self.flags.append("DUPLICATE_SUSPECT")
+        ago = int((self.ctx.now - risk._aware(target.updated_at)).total_seconds())
+        q = Q.enqueue(self.s, self.ctx.customer_id, target.id, Q.Issue(
+            "duplicate", "ask_duplicate", {"seconds_ago": max(ago, 0), "order_id": target.id},
+            [Q.Opt("yes", "Haan, dobara"), Q.Opt("no", "Nahi")],
+            {"lines": lines, "target_open": target.status in PRE_CONFIRM}))
+        Q.mark_asked(self.s, q)
+        self.set_convo("asking")
+        self.touched.add(target.id)
+        self.replies.append(self.plan_for(q))
+        return True
+
+    def prematch(self, lines: list[dict]) -> list[tuple[str, int]] | None:
+        """(sku, qty_base) for each line if every line resolves without a question, else None."""
+        pairs = []
+        for line in lines:
+            m = match_item(self.s, line.get("item") or "", self.ctx.customer_id, line.get("brand"),
+                           bool(line.get("is_history_ref")))
+            if m.decision not in (AUTO, SILENT):
+                return None
+            stated = line.get("quantity_text") or line.get("quantity") is not None
+            if m.history_line and not stated:
+                pairs.append((m.sku, m.history_line.qty_base))
+                continue
+            qr = line_quantity(line.get("quantity_text"), line.get("unit_text"), line.get("unit"),
+                               line.get("quantity"), self.product(m.sku))
+            if qr.qty_base is None:
+                return None
+            pairs.append((m.sku, qr.qty_base))
+        return pairs or None
 
     def price_info(self, line: Any) -> None:
         ld = _line_dict(line)

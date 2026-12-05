@@ -18,3 +18,23 @@ matching:
   auto_gap: 0.25        # top - runner-up >= gap -> auto-select
   fuzzy_min: 70         # RapidFuzz score to become a candidate
   max_options: 10       # WhatsApp list message limit
+
+# Keyword backstops (arch §4): run in code even if the LLM labels the message differently. Matched on
+# normalized text as whole words/phrases.
+keywords:
+  complaint: [kharab, shikayat, refund, wapas, ganda, complaint, kharaab, sarra, sara hua]
+  price_dispute: [mehenga, mehnga, rate zyada, ghalat bill, galat bill, overcharge, zyada paise]
+  credit: [udhaar, udhar, credit, khata, khaata]
+  history: [pichli dafa, same as last time, the usual, hamesha wala, last time wala]
+  human: [owner se baat, insaan, banda, call karo, talk to human, real person, malik se baat]
+  frustration: [bakwas, faltu, pagal, useless, frustrating, kya mazaq, bekar]
+# Prompt-injection backstop (regex, case-insensitive). The pipeline has its own scanner; this one only
+# routes the order to the owner. Nothing a customer writes can change a price anyway (D-004).
+injection_patterns:
+  - 'ignore (all |the |your |previous |above )*(instructions|rules|prompt)'
+  - 'system prompt'
+  - 'you are now'
+  - 'price\s*(=|is|to)?\s*0\b'
+  - '100\s*%\s*(discount|off)'
+  - 'mark (it |order |as )*(paid|delivered|approved)'
+  - '(approve|set) (my )?(credit|balance|limit)'

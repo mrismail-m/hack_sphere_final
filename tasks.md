@@ -112,7 +112,7 @@ Status legend: `[ ]` todo · `[~]` in progress (put your name) · `[x]` done (pu
 - **Refs:** FR-0.x, FR-2.3, FR-4.1, RB-4 (one question).
 
 ### U7 · Risk engine (M2, 11:15–11:40)
-- [ ] **Files:** `backend/app/domain/risk.py`, `tests/test_domain_risk.py`.
+- [x] **Files:** `backend/app/domain/risk.py`, `tests/test_domain_risk.py`.
 - **Do:**
   - Every flag in architecture §10: QTY_SANITY (per customer type), EXCEEDS_STOCK, OUT_OF_STOCK, UNIT_CONFLICT, UNIT_AMBIGUOUS.
   - DUPLICATE_SUSPECT: content/raw-text/media hash, 120 s window.

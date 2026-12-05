@@ -133,6 +133,9 @@ def test_yes_but_is_not_a_confirmation(seeded_db):
     yes_but = Extraction("answer", [Line("rice 5 kg", "rice", 5, "5", "kg", "kg")], answer_to_pending=Answer("yes"))
     r = engine.handle_extraction(ctx(cid, "haan lekin rice 5 kg"), yes_but)
     assert not any(p.template_key == "order_confirmed" for p in r.replies)
+    assert r.replies[-1].template_key == "confirm_summary"
+    rice = next(ln for ln in r.replies[-1].facts["lines"] if ln["qty_display"].endswith("kg"))
+    assert rice["qty_display"] == "5 kg"  # the edit set the quantity, it did not add 5 kg more
     with Session(seeded_db) as s:
         assert s.exec(select(Order).where(Order.status == "confirmed")).all() == []
     # a pure "haan" text then confirms
@@ -149,6 +152,8 @@ def test_never_more_than_one_question(seeded_db):
     r = engine.handle_extraction(ctx(cid), ex)
     assert len(asks(r)) == 1
     for _ in range(6):
+        if not asks(r):  # handed to the owner (new-number credit / clarification cap)
+            break
         plan = asks(r)[0]
         if plan.template_key == "confirm_summary":
             break
@@ -161,7 +166,8 @@ def test_new_number_credit_cannot_auto_confirm(seeded_db):
     assert is_new and engine.resolve_customer("+923001112222", "sim") == (cid, False)
     r = engine.handle_extraction(ctx(cid), Extraction("new_order", [Line("cheeni", "cheeni", 1, "1", "kg", "kg")]))
     assert r.replies[0].template_key == "greeting_consent"
-    assert r.replies[-1].template_key == "ask_credit_limit"  # limit 0, nothing extended automatically
+    # D-017: limit 0 and unknown -> owner decides; nothing is extended automatically
+    assert r.replies[-1].template_key == "holding_owner" and "NEW_NUMBER_CREDIT" in r.flags
 
 
 def test_text_answers_bind_to_the_question_on_screen(seeded_db):
