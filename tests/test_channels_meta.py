@@ -8,6 +8,7 @@ import pytest
 
 from backend.app.channels import meta
 from backend.app.config import get_settings
+from backend.app.domain import engine
 
 
 @pytest.fixture
@@ -54,6 +55,7 @@ def signed_payload(phone_number_id, secret):
 
 
 def test_meta_text_round_trip_uses_real_pipeline_and_mock_graph(client, configured_meta, monkeypatch):
+    monkeypatch.setattr(engine, "handle_extraction", lambda ctx, extraction: engine._echo(ctx.raw_text))
     deliveries = []
 
     def mock_graph(request):

@@ -4,6 +4,7 @@ from sqlmodel import Session, select
 from backend.app.channels import outbound
 from backend.app.channels.base import Button, OutgoingMessage
 from backend.app.config import get_settings
+from backend.app.domain import engine
 from backend.app.db import get_engine
 from backend.app.main import app
 from backend.app.models.system import Message
@@ -11,6 +12,7 @@ from backend.app.pipeline import orchestrator
 
 
 def test_sim_text_round_trip_persists_redacted_replies(monkeypatch):
+    monkeypatch.setattr(engine, "handle_extraction", lambda ctx, extraction: engine._echo(ctx.raw_text))
     monkeypatch.setattr(get_settings(), "channels", "sim")
     with TestClient(app, base_url="http://localhost", client=("127.0.0.1", 9123)) as client:
         assert client.post("/sim/inbound", json={}).status_code == 403
@@ -78,3 +80,12 @@ def test_sim_is_not_accessible_through_an_external_hostname(monkeypatch):
     monkeypatch.setattr(get_settings(), "channels", "sim")
     with TestClient(app, base_url="https://public.example", client=("127.0.0.1", 9123)) as client:
         assert client.get("/sim/session").status_code == 404
+
+
+def test_sim_real_domain_can_deliver_the_starter_retry(monkeypatch):
+    monkeypatch.setattr(get_settings(), "channels", "sim")
+    with TestClient(app, base_url="http://localhost", client=("127.0.0.1", 9123)) as client:
+        phone = client.get("/sim/session").json()["new_number"]
+        result = client.post("/sim/inbound", json={"sender_e164": phone, "text": "Please help."})
+        assert result.status_code == 200
+        assert "Could you send your order again?" in [reply["text"] for reply in result.json()["replies"]]
