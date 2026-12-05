@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import asdict, is_dataclass
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
@@ -40,7 +40,7 @@ _ALLOWED_IMPORT_KINDS = {"products", "stock", "prices", "customers", "order_hist
 
 
 class StatusUpdateBody(BaseModel):
-    status: str = Field(min_length=1, max_length=64)
+    status: Literal["packed", "out_for_delivery", "delivered"]
 
 
 class RejectBody(BaseModel):
@@ -97,10 +97,11 @@ async def get_board() -> dict[str, Any]:
 @router.post("/orders/{order_id}/status")
 async def update_order_status(order_id: str, body: StatusUpdateBody) -> dict[str, Any]:
     result = engine.set_order_status(order_id, body.status, actor="owner")
-    if result.events:
-        _publish_result(result)
-    else:
-        publish(DomainEvent("order_updated", {"order_id": order_id, "status": body.status}))
+    if "ORDER_NOT_FOUND" in result.flags:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if "ILLEGAL_TRANSITION" in result.flags:
+        raise HTTPException(status_code=409, detail="Order status changed or this move is unavailable")
+    _publish_result(result)
 
     with Session(get_engine()) as s:
         order = s.get(Order, order_id)

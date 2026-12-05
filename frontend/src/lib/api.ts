@@ -23,6 +23,8 @@ export type BoardColumns = {
   delivered: BoardCard[];
 };
 
+export type FulfillmentStatus = 'packed' | 'out_for_delivery' | 'delivered';
+
 export interface DecisionItem {
   id?: number;
   decision_id?: number;
@@ -146,7 +148,7 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const ownerApi = {
   getBoard: () => apiFetch<{ columns: BoardColumns }>('/api/owner/board'),
-  setOrderStatus: (orderId: string, status: string) =>
+  setOrderStatus: (orderId: string, status: FulfillmentStatus) =>
     apiFetch<{ ok: boolean }>(`/api/owner/orders/${encodeURIComponent(orderId)}/status`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

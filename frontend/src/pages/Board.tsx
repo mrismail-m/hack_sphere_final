@@ -1,23 +1,28 @@
-import { type DragEvent, useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ArrowRight, RefreshCw } from 'lucide-react';
-import { type BoardCard, type BoardColumns, formatPaisa, ownerApi } from '@/lib/api';
+import { type BoardColumns, type FulfillmentStatus, formatPaisa, ownerApi } from '@/lib/api';
 import { type SseEvent } from '@/lib/sse';
 import { type AppRoute } from '@/components/AppShell';
 
 type ColKey = keyof BoardColumns;
 
-const COLUMNS: Array<{ key: ColKey; label: string; dot: string; defaultStatus: string }> = [
-  { key: 'needs_clarification', label: 'Clarify', dot: 'bg-amber-400', defaultStatus: 'needs_clarification' },
-  { key: 'new', label: 'New', dot: 'bg-[#82a798]', defaultStatus: 'confirmed' },
-  { key: 'packed', label: 'Packed', dot: 'bg-sky-400', defaultStatus: 'packed' },
-  { key: 'delivered', label: 'Delivered', dot: 'bg-emerald-400', defaultStatus: 'delivered' },
+const COLUMNS: Array<{ key: ColKey; label: string; dot: string }> = [
+  { key: 'needs_clarification', label: 'Clarify', dot: 'bg-amber-400' },
+  { key: 'new', label: 'New', dot: 'bg-[#82a798]' },
+  { key: 'packed', label: 'Packed', dot: 'bg-sky-400' },
+  { key: 'delivered', label: 'Delivered', dot: 'bg-emerald-400' },
 ];
 
-const NEXT_STATUS: Record<ColKey, string | null> = {
-  new: 'packed',
-  needs_clarification: 'confirmed',
-  packed: 'delivered',
-  delivered: null,
+const ACTIONS: Partial<Record<string, FulfillmentStatus[]>> = {
+  confirmed: ['packed'],
+  packed: ['out_for_delivery', 'delivered'],
+  out_for_delivery: ['delivered'],
+};
+
+const ACTION_LABELS: Record<FulfillmentStatus, string> = {
+  packed: 'Mark packed',
+  out_for_delivery: 'Out for delivery',
+  delivered: 'Mark delivered',
 };
 
 interface BoardProps {
@@ -34,10 +39,10 @@ export function Board({ onNavigate, lastEvent }: BoardProps) {
   });
   const [salesPaisa, setSalesPaisa] = useState<number>(0);
   const [outOfStockLabel, setOutOfStockLabel] = useState<string>('None');
-  const [draggedCard, setDraggedCard] = useState<{ id: string; from: ColKey } | null>(null);
-  const [dragOverCol, setDragOverCol] = useState<ColKey | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [updatingStatus, setUpdatingStatus] = useState(false);
 
   const loadBoard = useCallback(async () => {
     try {
@@ -81,43 +86,18 @@ export function Board({ onNavigate, lastEvent }: BoardProps) {
     }
   }, [lastEvent, loadBoard]);
 
-  const moveCard = async (orderId: string, fromCol: ColKey, toCol: ColKey) => {
-    if (fromCol === toCol) return;
-    const target = COLUMNS.find((c) => c.key === toCol);
-    if (!target) return;
-
-    // Optimistic update
-    setColumns((prev) => {
-      const card = prev[fromCol].find((c) => c.order_id === orderId);
-      if (!card) return prev;
-      return {
-        ...prev,
-        [fromCol]: prev[fromCol].filter((c) => c.order_id !== orderId),
-        [toCol]: [{ ...card, status: target.defaultStatus }, ...prev[toCol]],
-      };
-    });
-
+  const updateStatus = async (orderId: string, status: FulfillmentStatus) => {
+    setUpdatingStatus(true);
+    setStatusError(null);
     try {
-      await ownerApi.setOrderStatus(orderId, target.defaultStatus);
-      await loadBoard();
+      await ownerApi.setOrderStatus(orderId, status);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update status');
+      const message = err instanceof Error ? err.message : 'Failed to update status';
+      setStatusError(`${orderId} · ${message}`);
+    } finally {
       await loadBoard();
+      setUpdatingStatus(false);
     }
-  };
-
-  const handleDragStart = (e: DragEvent<HTMLDivElement>, card: BoardCard, from: ColKey) => {
-    setDraggedCard({ id: card.order_id, from });
-    e.dataTransfer.effectAllowed = 'move';
-  };
-
-  const handleDrop = (e: DragEvent<HTMLDivElement>, targetCol: ColKey) => {
-    e.preventDefault();
-    setDragOverCol(null);
-    if (!draggedCard) return;
-    const { id, from } = draggedCard;
-    setDraggedCard(null);
-    void moveCard(id, from, targetCol);
   };
 
   const totalActive =
@@ -170,7 +150,9 @@ export function Board({ onNavigate, lastEvent }: BoardProps) {
       <div className="flex items-center justify-between px-4 pt-3">
         <div className="flex items-center gap-2">
           <h1 className="text-sm font-semibold text-[#17191d]">Order Board</h1>
-          {error && <span className="text-xs text-rose-600">{error}</span>}
+          {(statusError || error) && (
+            <span role="alert" className="text-xs text-rose-600">{statusError || error}</span>
+          )}
         </div>
         <button
           type="button"
@@ -182,26 +164,13 @@ export function Board({ onNavigate, lastEvent }: BoardProps) {
         </button>
       </div>
 
-      {/* 4-Column Draggable Kanban Board */}
       <div className="grid flex-1 grid-cols-1 gap-3 p-4 md:grid-cols-2 xl:grid-cols-4">
         {COLUMNS.map((col) => {
           const colCards = columns[col.key] || [];
-          const isOver = dragOverCol === col.key;
-          const nextStatus = NEXT_STATUS[col.key];
           return (
             <div
               key={col.key}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDragOverCol(col.key);
-              }}
-              onDragLeave={() => setDragOverCol(null)}
-              onDrop={(e) => handleDrop(e, col.key)}
-              className={`flex min-h-[320px] flex-col rounded-xl border p-2.5 transition-colors ${
-                isOver
-                  ? 'border-[#465439] bg-[#dbeee1]/60'
-                  : 'border-[#e8e8ea] bg-[#f3f3f1]/75'
-              }`}
+              className="flex min-h-[320px] flex-col rounded-xl border border-[#e8e8ea] bg-[#f3f3f1]/75 p-2.5"
             >
               <div className="mb-2.5 flex items-center justify-between px-1">
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#17191d]">
@@ -222,8 +191,6 @@ export function Board({ onNavigate, lastEvent }: BoardProps) {
                   colCards.map((card) => (
                     <div
                       key={card.order_id}
-                      draggable
-                      onDragStart={(e) => handleDragStart(e, card, col.key)}
                       onClick={() => onNavigate(`/orders/${card.order_id}`)}
                       className="cursor-pointer rounded-xl border border-[#e8e8ea] bg-white p-3 shadow-2xs transition-all hover:border-[#465439]/40 hover:shadow-xs"
                     >
@@ -231,6 +198,7 @@ export function Board({ onNavigate, lastEvent }: BoardProps) {
                         <span className="font-mono text-[11px] font-semibold text-[#17191d]">
                           {card.order_id}
                         </span>
+                        <span className="text-[11px] text-[#626773]">{card.badge}</span>
                       </div>
 
                       <p className="mt-1.5 truncate text-xs font-semibold text-[#17191d]">
@@ -262,25 +230,23 @@ export function Board({ onNavigate, lastEvent }: BoardProps) {
                         </div>
                       )}
 
-                      {nextStatus && (
-                        <div className="mt-2.5 flex justify-end border-t border-[#e8e8ea]/70 pt-2">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              const targetCol: ColKey =
-                                nextStatus === 'packed'
-                                  ? 'packed'
-                                  : nextStatus === 'delivered'
-                                    ? 'delivered'
-                                    : 'new';
-                              void moveCard(card.order_id, col.key, targetCol);
-                            }}
-                            className="inline-flex items-center gap-1 rounded-md bg-[#eeedf1] px-2 py-1 text-[10px] font-medium text-[#17191d] hover:bg-[#dbeee1] hover:text-[#192e21]"
-                          >
-                            Move to {nextStatus}
-                            <ArrowRight className="h-2.5 w-2.5" />
-                          </button>
+                      {ACTIONS[card.status] && (
+                        <div className="mt-2.5 flex flex-wrap justify-end gap-1 border-t border-[#e8e8ea]/70 pt-2">
+                          {ACTIONS[card.status]?.map((status) => (
+                            <button
+                              key={status}
+                              type="button"
+                              disabled={updatingStatus}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void updateStatus(card.order_id, status);
+                              }}
+                              className="inline-flex items-center gap-1 rounded-md bg-[#eeedf1] px-2 py-1 text-[10px] font-medium text-[#17191d] hover:bg-[#dbeee1] disabled:opacity-60"
+                            >
+                              {ACTION_LABELS[status]}
+                              <ArrowRight className="h-2.5 w-2.5" />
+                            </button>
+                          ))}
                         </div>
                       )}
                     </div>
