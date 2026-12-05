@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
+import '../styles.css'
 
 type Customer = { phone: string; label: string }
 type Option = { id: string; title: string; description?: string }
@@ -193,7 +194,7 @@ export default function Chat() {
     <main className="sim">
       <header className="toolbar">
         <h1>Shop chat simulator</h1>
-        <a href="/owner">Orders board</a>
+        <a href="/board">Orders board</a>
         <div className="customer-field">
           <label htmlFor="customer">Customer</label>
           <select id="customer" value={selection} disabled={busy || recording} onChange={event => {

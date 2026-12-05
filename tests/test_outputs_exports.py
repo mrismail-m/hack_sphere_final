@@ -91,3 +91,20 @@ def test_trace_details_and_jsonl_keep_usage_and_scrub_contact(seeded_db, monkeyp
         rows = [json.loads(line) for line in exported.text.splitlines()]
         assert any(row["trace"]["trace_id"] == trace_id for row in rows)
         assert phone not in exported.text
+
+
+def test_download_demo_mode_is_opt_in_and_direct_loopback_only(seeded_db, monkeypatch, tmp_path):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "outputs_dir", tmp_path)
+    monkeypatch.setattr(settings, "pdf_engine", "fpdf2")
+    monkeypatch.setattr(settings, "demo_admin_enabled", False)
+    monkeypatch.setattr(settings, "app_env", "dev")
+    with TestClient(app, base_url="http://localhost", client=("127.0.0.1", 8120)) as client:
+        assert client.get("/api/exports/stock").status_code == 401
+        monkeypatch.setattr(settings, "demo_admin_enabled", True)
+        assert client.get("/api/exports/stock?format=csv").status_code == 200
+        assert client.get("/api/exports/stock", headers={"X-Forwarded-For": "192.0.2.1"}).status_code == 401
+    with TestClient(app, base_url="http://localhost", client=("192.0.2.1", 8121)) as client:
+        assert client.get("/api/exports/stock").status_code == 401
+    with TestClient(app, base_url="https://public.example", client=("127.0.0.1", 8122)) as client:
+        assert client.get("/api/exports/stock").status_code == 401

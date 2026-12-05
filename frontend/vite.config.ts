@@ -12,7 +12,7 @@ export default defineConfig({
   },
   server: {
     proxy: Object.fromEntries(
-      ['/api', '/sim', '/webhook', '/health'].map((prefix) => [
+      ['/api', '/sim/session', '/sim/inbound', '/sim/events', '/sim/documents', '/webhook', '/health'].map((prefix) => [
         prefix,
         'http://127.0.0.1:8000',
       ]),

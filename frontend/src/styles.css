@@ -1,38 +1,37 @@
-* { box-sizing: border-box; }
-:root { font-family: system-ui, sans-serif; color: #172b26; background: #e9eee9; }
-body { margin: 0; }
-button, input, select { font: inherit; }
-button, select, input { min-height: 36px; border: 1px solid #9ca9a3; border-radius: 5px; padding: 6px 10px; }
-button { color: #183a31; background: #fff; cursor: pointer; }
-button:disabled { cursor: default; opacity: .57; }
-:focus-visible { outline: 3px solid #315fb8; outline-offset: 2px; }
+.sim * { box-sizing: border-box; }
+.sim { font-family: system-ui, sans-serif; color: #172b26; background: #e9eee9; }
+.sim button, .sim input, .sim select { font: inherit; }
+.sim button, .sim select, .sim input { min-height: 36px; border: 1px solid #9ca9a3; border-radius: 5px; padding: 6px 10px; }
+.sim button { color: #183a31; background: #fff; cursor: pointer; }
+.sim button:disabled { cursor: default; opacity: .57; }
+.sim :focus-visible { outline: 3px solid #315fb8; outline-offset: 2px; }
 .sim { max-width: 920px; height: 100dvh; min-height: 440px; display: flex; flex-direction: column; margin: 0 auto; background: #f7f9f6; border-inline: 1px solid #c8d2c9; }
-.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 12px 16px; background: #fff; border-bottom: 1px solid #c8d2c9; }
-h1 { font-size: 18px; margin: 0 auto 0 0; }
-.customer-field { display: flex; gap: 8px; align-items: center; font-size: 14px; }
-.conversation { display: flex; flex: 1; flex-direction: column; gap: 12px; overflow-y: auto; padding: 18px 16px; }
-.empty { margin: 4px 0; font-size: 14px; color: #475b52; }
-.bubble { width: fit-content; max-width: min(86%, 580px); border: 1px solid #c4d2c7; border-radius: 7px; padding: 9px 11px; background: #fff; }
-.bubble.customer { align-self: flex-end; background: #e2f1e6; }
-.bubble p { margin: 6px 0 1px; overflow-wrap: anywhere; white-space: pre-wrap; line-height: 1.45; }
-.bubble p:dir(rtl) { font-family: "Noto Nastaliq Urdu", "Noto Naskh Arabic", serif; line-height: 2; }
-.message-line { display: flex; justify-content: space-between; gap: 12px; color: #41564c; font-size: 12px; }
-.reply-option { display: block; width: 100%; text-align: start; margin-top: 8px; }
-.reply-option span { display: block; font-size: 12px; margin-top: 2px; }
-.bubble a { display: block; margin-top: 8px; color: #174989; }
-.composer { border-top: 1px solid #c8d2c9; background: #fff; padding: 10px 16px; }
-.compose-row, .media-row { display: flex; gap: 8px; align-items: center; }
-.compose-row input { flex: 1; min-width: 0; }
-.media-row { flex-wrap: wrap; margin-top: 7px; font-size: 13px; }
-.media-row input, .media-row button { min-height: 32px; }
-.media-row input { max-width: 240px; }
-.send { background: #205744; color: #fff; padding-inline: 18px; border-color: #205744; }
-.error { color: #852525; margin: 9px 0 0; font-size: 14px; }
-.notice { color: #41564c; margin: 9px 0 0; font-size: 14px; }
-footer { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 7px 16px; color: #41564c; border-top: 1px solid #c8d2c9; font-size: 12px; }
-.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.sim .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 12px 16px; background: #fff; border-bottom: 1px solid #c8d2c9; }
+.sim h1 { font-size: 18px; margin: 0 auto 0 0; }
+.sim .customer-field { display: flex; gap: 8px; align-items: center; font-size: 14px; }
+.sim .conversation { display: flex; flex: 1; flex-direction: column; gap: 12px; overflow-y: auto; padding: 18px 16px; }
+.sim .empty { margin: 4px 0; font-size: 14px; color: #475b52; }
+.sim .bubble { width: fit-content; max-width: min(86%, 580px); border: 1px solid #c4d2c7; border-radius: 7px; padding: 9px 11px; background: #fff; }
+.sim .bubble.customer { align-self: flex-end; background: #e2f1e6; }
+.sim .bubble p { margin: 6px 0 1px; overflow-wrap: anywhere; white-space: pre-wrap; line-height: 1.45; }
+.sim .bubble p:dir(rtl) { font-family: "Noto Nastaliq Urdu", "Noto Naskh Arabic", serif; line-height: 2; }
+.sim .message-line { display: flex; justify-content: space-between; gap: 12px; color: #41564c; font-size: 12px; }
+.sim .reply-option { display: block; width: 100%; text-align: start; margin-top: 8px; }
+.sim .reply-option span { display: block; font-size: 12px; margin-top: 2px; }
+.sim .bubble a { display: block; margin-top: 8px; color: #174989; }
+.sim .composer { border-top: 1px solid #c8d2c9; background: #fff; padding: 10px 16px; }
+.sim .compose-row, .sim .media-row { display: flex; gap: 8px; align-items: center; }
+.sim .compose-row input { flex: 1; min-width: 0; }
+.sim .media-row { flex-wrap: wrap; margin-top: 7px; font-size: 13px; }
+.sim .media-row input, .sim .media-row button { min-height: 32px; }
+.sim .media-row input { max-width: 240px; }
+.sim .send { background: #205744; color: #fff; padding-inline: 18px; border-color: #205744; }
+.sim .error { color: #852525; margin: 9px 0 0; font-size: 14px; }
+.sim .notice { color: #41564c; margin: 9px 0 0; font-size: 14px; }
+.sim footer { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 7px 16px; color: #41564c; border-top: 1px solid #c8d2c9; font-size: 12px; }
+.sim .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 @media (max-width: 540px) {
-  .toolbar, .conversation, .composer, footer { padding-inline: 10px; }
-  h1 { flex-basis: 100%; }
-  .bubble { max-width: 94%; }
+  .sim .toolbar, .sim .conversation, .sim .composer, .sim footer { padding-inline: 10px; }
+  .sim h1 { flex-basis: 100%; }
+  .sim .bubble { max-width: 94%; }
 }

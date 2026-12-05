@@ -5,6 +5,7 @@ import { ArchitectureSection } from '@/components/ArchitectureSection';
 import { CtaFooterSection } from '@/components/CtaFooterSection';
 import { AppShell, type AppRoute } from '@/components/AppShell';
 import { Board } from '@/pages/Board';
+import Chat from '@/pages/Chat';
 import { Decisions } from '@/pages/Decisions';
 import { OrderDetail } from '@/pages/OrderDetail';
 import { Stock } from '@/pages/Stock';
@@ -43,6 +44,8 @@ export function App() {
   }, []);
 
   const { connected } = useEventStream(handleSse);
+
+  if (path === '/sim') return <Chat />;
 
   if (path === '/') {
     return (

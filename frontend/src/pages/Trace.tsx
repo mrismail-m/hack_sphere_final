@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { DownloadLink } from '@/components/DownloadLink';
 import { ownerApi, type SpanRow, type TraceRow } from '@/lib/api';
 
 export function Trace() {
@@ -31,7 +32,10 @@ export function Trace() {
     <div className="grid h-full grid-cols-1 lg:grid-cols-12">
       {/* Trace list */}
       <div className="border-b border-[#e8e8ea] p-4 lg:col-span-5 lg:border-r lg:border-b-0">
-        <h1 className="text-base font-semibold text-[#17191d]">Execution Traces</h1>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-base font-semibold text-[#17191d]">Execution Traces</h1>
+          <DownloadLink href="/api/traces/export.jsonl" label="Trace JSONL" />
+        </div>
         <p className="text-xs text-[#626773]">Click a trace to inspect its span waterfall.</p>
         {error && <p className="mt-2 text-xs text-rose-600">{error}</p>}
 
@@ -60,7 +64,7 @@ export function Trace() {
                 </div>
                 <div className="mt-1 flex justify-between text-[11px] text-[#626773]">
                   <span>{t.latency_ms !== null ? `${t.latency_ms} ms` : '-'}</span>
-                  <span>{t.total_tokens !== null ? `${t.total_tokens} tok` : '0 tok'}</span>
+                  <span>{t.total_tokens !== null ? `${t.total_tokens} tok` : 'Usage not reported'}</span>
                 </div>
               </button>
             ))

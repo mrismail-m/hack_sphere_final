@@ -173,9 +173,9 @@ export const ownerApi = {
   getStock: () => apiFetch<{ items: StockItem[] }>('/api/owner/stock'),
   getSummary: (day?: string) =>
     apiFetch<DailySummary>(day ? `/api/owner/summary?day=${encodeURIComponent(day)}` : '/api/owner/summary'),
-  listTraces: () => apiFetch<{ traces: TraceRow[] }>('/api/owner/traces'),
+  listTraces: () => apiFetch<{ traces: TraceRow[] }>('/api/traces'),
   getTrace: (traceId: string) =>
-    apiFetch<{ trace: TraceRow; spans: SpanRow[] }>(`/api/owner/traces/${encodeURIComponent(traceId)}`),
+    apiFetch<{ trace: TraceRow; spans: SpanRow[] }>(`/api/traces/${encodeURIComponent(traceId)}`),
   importFile: (kind: string, file: File) => {
     const form = new FormData();
     form.append('kind', kind);

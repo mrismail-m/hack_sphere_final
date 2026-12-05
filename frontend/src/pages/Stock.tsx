@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Download, Search } from 'lucide-react';
+import { Search } from 'lucide-react';
+import { DownloadLink } from '@/components/DownloadLink';
 import { formatPaisa, ownerApi, type StockItem } from '@/lib/api';
 import { type SseEvent } from '@/lib/sse';
 
@@ -47,15 +48,8 @@ export function Stock({ lastEvent }: StockProps) {
         </div>
 
         <div className="flex items-center gap-2">
-          <a
-            href="/api/outputs/exports/stock.csv"
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#e8e8ea] bg-white px-3 py-1.5 text-xs font-medium text-[#17191d] hover:bg-[#f3f3f1]"
-          >
-            <Download className="h-3.5 w-3.5" />
-            Export Stock
-          </a>
+          <DownloadLink href="/api/exports/stock?format=xlsx" label="Stock XLSX" />
+          <DownloadLink href="/api/exports/stock?format=csv" label="Stock CSV" />
         </div>
       </div>
 

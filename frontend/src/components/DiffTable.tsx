@@ -4,9 +4,11 @@ export interface DiffLine {
   name: string;
   qty_display?: string;
   old_qty_display?: string;
+  qty_before?: string;
   new_qty_display?: string;
   line_total?: number;
   old_total?: number;
+  line_total_before?: number;
   new_total?: number;
   kind?: 'changed' | 'added' | 'removed' | 'unchanged';
 }
@@ -59,6 +61,10 @@ export function DiffTable({
             const isRemoved = row.kind === 'removed';
             const isAdded = row.kind === 'added';
             const isChanged = row.kind === 'changed';
+            const oldQuantity = row.qty_before ?? row.old_qty_display;
+            const newQuantity = row.qty_display ?? row.new_qty_display;
+            const oldTotal = row.line_total_before ?? row.old_total;
+            const newTotal = row.line_total ?? row.new_total;
             return (
               <tr
                 key={`${row.name}-${idx}`}
@@ -77,16 +83,14 @@ export function DiffTable({
                   {row.name}
                 </td>
                 <td className="px-3.5 py-2 tabular-nums">
-                  {isChanged && row.old_qty_display && row.new_qty_display
-                    ? `${row.old_qty_display} -> ${row.new_qty_display}`
-                    : row.qty_display || row.new_qty_display || row.old_qty_display || '-'}
+                  {isChanged && oldQuantity && newQuantity
+                    ? `${oldQuantity} → ${newQuantity}`
+                    : newQuantity || oldQuantity || '-'}
                 </td>
                 <td className="px-3.5 py-2 text-right tabular-nums">
-                  {isChanged && row.old_total !== undefined && row.new_total !== undefined
-                    ? `${formatPaisa(row.old_total)} -> ${formatPaisa(row.new_total)}`
-                    : row.line_total !== undefined
-                      ? formatPaisa(row.line_total)
-                      : '-'}
+                  {isChanged && oldTotal !== undefined && newTotal !== undefined
+                    ? `${formatPaisa(oldTotal)} → ${formatPaisa(newTotal)}`
+                    : newTotal !== undefined ? formatPaisa(newTotal) : '-'}
                 </td>
               </tr>
             );

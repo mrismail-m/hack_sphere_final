@@ -61,7 +61,26 @@ def _reserve_attempt(address: str) -> None:
         _attempts[address] = (until, count + 1)
 
 
+def _local_demo(request: Request) -> bool:
+    settings = get_settings()
+    loopbacks = {"localhost", "127.0.0.1", "::1"}
+    return (
+        settings.demo_admin_enabled
+        and settings.app_env == "dev"
+        and request.url.scheme == "http"
+        and request.url.hostname in loopbacks
+        and request.client is not None
+        and request.client.host in loopbacks
+        and not any(
+            header == "forwarded" or header.startswith("x-forwarded-")
+            for header in request.headers
+        )
+    )
+
+
 def require_owner(request: Request) -> OwnerSession:
+    if _local_demo(request):
+        return OwnerSession("owner", int(time()) + 60)
     token = request.cookies.get(_COOKIE)
     secret = get_settings().jwt_secret
     if not token or len(secret.encode("utf-8")) < 32:

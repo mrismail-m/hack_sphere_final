@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Download } from 'lucide-react';
+import { DownloadLink } from '@/components/DownloadLink';
 import { type DailySummary, formatPaisa, ownerApi } from '@/lib/api';
 
 export function Summary() {
@@ -30,15 +30,12 @@ export function Summary() {
           </p>
         </div>
 
-        <a
-          href="/api/outputs/exports/ledger.csv"
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[#e8e8ea] bg-white px-3 py-1.5 text-xs font-medium text-[#17191d] hover:bg-[#f3f3f1]"
-        >
-          <Download className="h-3.5 w-3.5" />
-          Export Ledger
-        </a>
+        <div className="flex items-center gap-2">
+          {(['xlsx', 'csv'] as const).map((format) => (
+            <DownloadLink key={format} label={`Ledger ${format.toUpperCase()}`}
+              href={`/api/exports/ledger?format=${format}${summary?.day ? `&day=${encodeURIComponent(summary.day)}` : ''}`} />
+          ))}
+        </div>
       </div>
 
       {error && <p className="text-xs text-rose-600">{error}</p>}

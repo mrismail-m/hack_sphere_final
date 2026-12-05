@@ -5,6 +5,7 @@ import {
   Database,
   HeartPulse,
   LayoutGrid,
+  MessageCircle,
   LogOut,
   Package,
   ShieldAlert,
@@ -16,6 +17,7 @@ import { LowStockBanner } from '@/components/LowStockBanner';
 export type AppRoute =
   | '/'
   | '/board'
+  | '/sim'
   | '/decisions'
   | '/stock'
   | '/summary'
@@ -34,6 +36,7 @@ interface AppShellProps {
 
 const OPERATIONS_NAV: Array<{ path: AppRoute; label: string; icon: typeof LayoutGrid }> = [
   { path: '/board', label: 'Board', icon: LayoutGrid },
+  { path: '/sim', label: 'Simulator', icon: MessageCircle },
   { path: '/decisions', label: 'Decisions', icon: ShieldAlert },
   { path: '/stock', label: 'Stock', icon: Package },
   { path: '/summary', label: 'Summary', icon: BarChart3 },

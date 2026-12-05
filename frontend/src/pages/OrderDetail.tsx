@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, Download } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
+import { DownloadLink } from '@/components/DownloadLink';
 import { formatPaisa, ownerApi } from '@/lib/api';
 import { type DiffLine, DiffTable } from '@/components/DiffTable';
 import { type AppRoute } from '@/components/AppShell';
@@ -28,7 +29,9 @@ export function OrderDetail({ orderId, onNavigate }: OrderDetailProps) {
   const messages = (detail?.messages as Array<Record<string, unknown>>) || [];
   const stockMoves = (detail?.stock_moves as Array<Record<string, unknown>>) || [];
   const ledger = (detail?.ledger as Array<Record<string, unknown>>) || [];
-  const diff = (detail?.diff as Record<string, unknown>) || {};
+  const current = versions.find((version) => version.version === detail?.current_version);
+  const previous = versions.find((version) => Number(version.version) === Number(current?.version) - 1);
+  const diff = (current?.diff as Record<string, unknown>) || {};
 
   return (
     <div className="space-y-5 p-5">
@@ -50,26 +53,6 @@ export function OrderDetail({ orderId, onNavigate }: OrderDetailProps) {
           </div>
         </div>
 
-        <div className="flex gap-2">
-          <a
-            href={`/api/outputs/invoices/${encodeURIComponent(orderId)}?lang=en`}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#e8e8ea] bg-white px-3 py-1.5 text-xs font-medium text-[#17191d] hover:bg-[#f3f3f1]"
-          >
-            <Download className="h-3.5 w-3.5" />
-            EN PDF
-          </a>
-          <a
-            href={`/api/outputs/invoices/${encodeURIComponent(orderId)}?lang=ur`}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#e8e8ea] bg-white px-3 py-1.5 text-xs font-medium text-[#17191d] hover:bg-[#f3f3f1]"
-          >
-            <Download className="h-3.5 w-3.5" />
-            UR PDF
-          </a>
-        </div>
       </div>
 
       {error && <p className="text-xs text-rose-600">{error}</p>}
@@ -83,8 +66,8 @@ export function OrderDetail({ orderId, onNavigate }: OrderDetailProps) {
           added={(diff.added as DiffLine[]) || []}
           removed={(diff.removed as DiffLine[]) || []}
           unchanged={(diff.unchanged as DiffLine[]) || []}
-          totalBefore={diff.total_before as number | undefined}
-          totalAfter={diff.total_after as number | undefined}
+          totalBefore={previous?.total_paisa as number | undefined}
+          totalAfter={current?.total_paisa as number | undefined}
         />
       </section>
 
@@ -120,9 +103,17 @@ export function OrderDetail({ orderId, onNavigate }: OrderDetailProps) {
               <p>No version snapshots yet.</p>
             ) : (
               versions.map((v, i) => (
-                <div key={i} className="flex justify-between border-b border-[#e8e8ea]/60 pb-1.5">
+                <div key={String(v.version || i + 1)} className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e8e8ea]/60 pb-1.5">
                   <span className="font-medium text-[#17191d]">v{String(v.version || i + 1)}</span>
                   <span className="tabular-nums">{formatPaisa(v.total_paisa as number | undefined)}</span>
+                  <div className="flex flex-wrap gap-2">
+                    {(['en', 'ur'] as const).map((lang) => (
+                      <DownloadLink key={lang}
+                        label={`v${String(v.version || i + 1)} ${lang.toUpperCase()} PDF`}
+                        href={`/api/invoices/${encodeURIComponent(orderId)}/v${String(v.version || i + 1)}.pdf?lang=${lang}`}
+                      />
+                    ))}
+                  </div>
                 </div>
               ))
             )}
