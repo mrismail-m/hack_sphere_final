@@ -1,0 +1,8 @@
+- message: "bhai pao zeera aur do dabbe kali mirch bhejo"
+  interpretation: "Two items. Preserve pao as quantity_text for zeera. Preserve dabbe as unit_text for kali mirch."
+- message: "پودینہ دے دیں"
+  interpretation: "One item. Quantity and brand are null, unit is unknown."
+- message: "Wohi sabun jo humne pehle mangaya tha phir de dein"
+  interpretation: "A history reference. Preserve the words identifying the soap and mark the line as a history reference."
+- message: "yes, magar chai patti ki quantity ek pack kar dein"
+  interpretation: "An edit with set_quantity for chai patti. The acknowledgement does not confirm the previous order."

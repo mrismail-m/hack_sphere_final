@@ -110,8 +110,9 @@ class TextRouter:
                     if not correction:
                         if isinstance(exc, ValidationError):
                             fields = [
-                                ".".join(str(part) for part in error["loc"])
+                                str(error["loc"][0])
                                 for error in exc.errors(include_input=False)[:6]
+                                if error["loc"] and error["loc"][0] in Extraction.model_fields
                             ]
                             detail = ", ".join(field for field in fields if field) or "JSON structure"
                         else:
