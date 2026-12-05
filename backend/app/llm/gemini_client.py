@@ -1,5 +1,6 @@
 """Gemini async structured generation for text and inline media."""
 
+import asyncio
 from typing import Any
 
 import httpx
@@ -14,10 +15,10 @@ class GeminiClient:
 
         self.types = types
         self.temperature = temperature
+        self.timeout = timeout
         self.sdk = genai.Client(
             api_key=api_key,
             http_options=types.HttpOptions(
-                timeout=round(timeout * 1000),
                 retry_options=types.HttpRetryOptions(attempts=1),
             ),
         ).aio
@@ -36,17 +37,20 @@ class GeminiClient:
         if media is not None:
             contents.append(self.types.Part.from_bytes(data=media[0], mime_type=media[1]))
         try:
-            response = await self.sdk.models.generate_content(
-                model=model,
-                contents=contents,
-                config=self.types.GenerateContentConfig(
-                    system_instruction=instructions,
-                    temperature=self.temperature,
-                    response_mime_type="application/json",
-                    response_json_schema=schema,
-                    automatic_continuation=False,
-                ),
-            )
+            # The SDK turns its HTTP timeout into a server deadline. Gemini rejects
+            # short deadlines, so enforce the app's reply budget locally.
+            async with asyncio.timeout(self.timeout):
+                response = await self.sdk.models.generate_content(
+                    model=model,
+                    contents=contents,
+                    config=self.types.GenerateContentConfig(
+                        system_instruction=instructions,
+                        temperature=self.temperature,
+                        response_mime_type="application/json",
+                        response_json_schema=schema,
+                        automatic_continuation=False,
+                    ),
+                )
         except (errors.APIError, httpx.TransportError, TimeoutError, ConnectionError) as exc:
             raise from_sdk_error(exc) from None
 

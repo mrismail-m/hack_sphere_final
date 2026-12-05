@@ -116,11 +116,16 @@ export function Summary() {
             {tokenEntries.length === 0 ? (
               <p className="text-[#626773]">No LLM spans recorded today.</p>
             ) : (
-              tokenEntries.map(([provider, tokens]) => (
-                <div key={provider} className="flex justify-between border-b border-[#e8e8ea]/60 pb-1.5">
+              tokenEntries.map(([provider, usage]) => (
+                <div key={provider} className="flex justify-between gap-2 border-b border-[#e8e8ea]/60 pb-1.5">
                   <span className="font-medium capitalize text-[#17191d]">{provider}</span>
-                  <span className="font-mono tabular-nums text-[#626773]">
-                    {tokens.toLocaleString()} tokens
+                  <span className="text-right tabular-nums text-[#626773]">
+                    {usage.not_reported_calls === usage.calls
+                      ? 'Usage not reported'
+                      : `${usage.total_tokens.toLocaleString()} tokens`}
+                    {usage.not_reported_calls > 0 && usage.not_reported_calls < usage.calls && (
+                      <span className="block">{usage.not_reported_calls.toLocaleString()} without usage</span>
+                    )}
                   </span>
                 </div>
               ))

@@ -268,6 +268,7 @@ Status legend: `[ ]` todo · `[~]` in progress (put your name) · `[x]` done (pu
 ### A10 · Prompt tuning, latency, token totals (M3, 12:05–12:35)
 - [ ] Tune prompts on the team's real voice notes/photos; measure end-to-end latency (text ≤ 4 s, voice/photo ≤ 8 s); make sure the daily summary's tokens-by-provider numbers come from spans; run the full sequence on real WhatsApp with the team.
 - **Acceptance:** M3 gate; latency numbers noted in the commit body.
+- **Local rehearsal:** Three synthetic trials per input met the first-reply targets on `/sim`. Daily Summary totals matched stored provider spans. The team-recorded media and live channel checks are pending.
 
 ### A11 · Freeze support (M4, 12:35–12:50)
 - [ ] Bug fixes only; secret scan `git log -p | grep -iE "AIza|gsk_|EAA"` → nothing; brief-sentence grep → nothing; confirm no estimated tokens anywhere.

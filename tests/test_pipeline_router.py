@@ -1,10 +1,12 @@
 import asyncio
 from collections import deque
 
+from google import genai
 from groq import AsyncGroq
 import httpx
 import pytest
 
+from backend.app.llm.gemini_client import GeminiClient
 from backend.app.llm.groq_client import GroqClient
 from backend.app.llm.result import ModelReply, ProviderError
 from backend.app.llm.router import ExtractionUnavailable, TextRouter
@@ -123,3 +125,42 @@ def test_groq_client_parses_async_raw_response(monkeypatch):
     assert response.input_tokens == 20
     assert response.output_tokens == 7
     assert response.rate_limits == {"x-ratelimit-remaining-tokens": "100"}
+
+
+def test_gemini_client_enforces_timeout_without_a_server_deadline(monkeypatch):
+    sdk_factory = genai.Client
+    stall = False
+
+    async def respond(request):
+        assert "x-server-timeout" not in request.headers
+        if stall:
+            await asyncio.Event().wait()
+        return httpx.Response(200, json={
+            "candidates": [{"content": {"role": "model", "parts": [{"text": "{}"}]}}],
+            "usageMetadata": {"totalTokenCount": 10},
+        })
+
+    async def run():
+        nonlocal stall
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as transport:
+            def factory(*, http_options, **kwargs):
+                http_options.base_url = "https://gemini.invalid"
+                http_options.httpx_async_client = transport
+                return sdk_factory(**kwargs, http_options=http_options)
+
+            monkeypatch.setattr("google.genai.Client", factory)
+            sdk = GeminiClient(api_key="mock", timeout=2)
+            schema = Extraction.model_json_schema()
+            try:
+                response = await sdk.generate("mock", "Extract", "Hello", schema)
+                assert response.usage == {"total_token_count": 10}
+
+                stall = True
+                sdk.timeout = 0.05
+                with pytest.raises(ProviderError) as timeout:
+                    await sdk.generate("mock", "Extract", "Hello", schema)
+                assert timeout.value.transient
+            finally:
+                await sdk.close()
+
+    asyncio.run(run())

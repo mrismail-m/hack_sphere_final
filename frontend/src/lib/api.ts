@@ -68,7 +68,13 @@ export interface DailySummary {
   cash_paisa: number;
   by_status: Record<string, number>;
   top_items: Array<{ name: string; qty: number; total_paisa?: number }>;
-  tokens_by_provider: Record<string, number>;
+  tokens_by_provider: Record<string, {
+    calls: number;
+    input_tokens: number;
+    output_tokens: number;
+    total_tokens: number;
+    not_reported_calls: number;
+  }>;
   open_decisions?: number;
 }
 
