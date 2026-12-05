@@ -100,6 +100,7 @@ class TextRouter:
                     reply.usage, reply.input_tokens, reply.output_tokens,
                     reply.thinking_tokens, reply.cached_tokens,
                 )
+                span.row.ratelimit_remaining = reply.rate_limits or None
                 self._record_rate_limits(provider, model, reply.rate_limits)
                 try:
                     extraction = Extraction.model_validate_json(reply.text)

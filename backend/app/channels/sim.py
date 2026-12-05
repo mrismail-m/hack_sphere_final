@@ -28,6 +28,7 @@ from backend.app.db import get_engine
 from backend.app.domain.engine import customer_pid
 from backend.app.models.customers import Customer
 from backend.app.models.system import Message
+from backend.app.safety.redact import redact
 
 router = APIRouter(prefix="/sim")
 _COOKIE = "sim_session"
@@ -35,10 +36,6 @@ _LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost"}
 _SESSION_ID = re.compile(r"[A-Za-z0-9_-]{43}")
 _MAX_UPLOAD = 16 * 1024 * 1024
 _IMAGE_LIMIT = 5 * 1024 * 1024
-_PRIVATE_NUMBER = re.compile(
-    r"(?<!\d)(?:\d{5}[- ]?\d{7}[- ]?\d|(?:\+?92[- .]?3\d{2}|03\d{2})[- .]?\d{3}[- .]?\d{4}|"
-    r"\+[1-9]\d{7,14})(?!\d)"
-)
 
 
 @dataclass
@@ -152,7 +149,7 @@ def _record(direction: str, phone: str, message_id: str, kind: str, text: str | 
         db.add(Message(
             customer_id=customer_pid(phone), channel="sim", direction=direction,
             type=kind, provider_msg_id=message_id, reply_for_msg_id=reply_for,
-            text_redacted=_PRIVATE_NUMBER.sub("<PRIVATE>", text) if text is not None else None,
+            text_redacted=redact(text) if text is not None else None,
             send_status="sent" if direction == "out" else None,
         ))
         db.commit()
@@ -183,7 +180,6 @@ async def inbound(request: Request) -> dict:
     turn = SimTurn(session)
     context = _turn.set(turn)
     try:
-        _record("in", data.sender_e164, provider_id, kind, text)
         await process_inbound(message)
     finally:
         _turn.reset(context)

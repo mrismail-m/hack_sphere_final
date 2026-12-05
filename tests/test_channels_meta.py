@@ -9,6 +9,9 @@ import pytest
 from backend.app.channels import meta
 from backend.app.config import get_settings
 from backend.app.domain import engine
+from backend.app.pipeline.extract import TextExtraction
+from backend.app.pipeline.langdetect import detect_language
+from backend.app.pipeline.schemas import Extraction
 
 
 @pytest.fixture
@@ -55,6 +58,17 @@ def signed_payload(phone_number_id, secret):
 
 
 def test_meta_text_round_trip_uses_real_pipeline_and_mock_graph(client, configured_meta, monkeypatch):
+    async def fake_extract(router, trace_id, text, **kwargs):
+        return TextExtraction(
+            Extraction(
+                transcript=None, intent="unclear", intent_confidence=0,
+                lines=[], edits=[], answer_to_pending=None, payment_hint="unknown",
+                stated_amount_rs=None, language="english",
+            ),
+            detect_language(text), text, (),
+        )
+
+    monkeypatch.setattr("backend.app.pipeline.orchestrator.extract_text", fake_extract)
     monkeypatch.setattr(engine, "handle_extraction", lambda ctx, extraction: engine._echo(ctx.raw_text))
     deliveries = []
 

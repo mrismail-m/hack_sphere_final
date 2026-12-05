@@ -19,6 +19,10 @@ def render(plan: ReplyPlan, to_e164: str, language: str) -> OutgoingMessage:
         text = f"This is the automated ordering assistant for {shop}."
     elif plan.template_key == "sorry_retry":
         text = "Could you send your order again?"
+    elif plan.template_key == "rate_limited":
+        text = "Please wait a moment before sending another message."
+    elif plan.template_key in {"voice_unclear", "photo_unclear", "media_rejected"}:
+        text = "Could you type out the items in your order?"
     else:
         text = "I couldn't display the order details. Please contact the shop."
     return OutgoingMessage(to_e164=to_e164, text=text[:4096])
