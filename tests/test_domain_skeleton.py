@@ -23,11 +23,11 @@ def test_all_tables_created(client):
     assert TABLES <= set(inspect(get_engine()).get_table_names())
 
 
-def test_engine_stub_echoes():
+def test_engine_never_acts_for_unknown_customer(client):
     from datetime import datetime, timezone
 
     from backend.app.domain.engine import TurnContext, handle_interactive
 
-    ctx = TurnContext("C-x", "sim", "t1", "roman_urdu", datetime.now(timezone.utc), "interactive")
-    plan = handle_interactive(ctx, "q1:yes").replies[0]
-    assert plan.template_key == "echo"
+    ctx = TurnContext("C-nobody", "sim", "t1", "roman_urdu", datetime.now(timezone.utc), "interactive")
+    result = handle_interactive(ctx, "q1:yes")
+    assert [p.template_key for p in result.replies] == ["sorry_retry"]

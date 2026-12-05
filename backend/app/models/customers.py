@@ -74,7 +74,7 @@ class PendingQuestion(SQLModel, table=True):
     kind: str
     line_ref: int | None = None
     question_key: str  # ReplyPlan template key, e.g. "ask_substitute"
-    options_json: list | None = json_col(list)
+    options_json: dict | None = json_col(dict)  # {"facts": {...}, "options": [{key, label, description}], "context": {...}}
     affects_price: bool = False
     priority: int = 100
     status: str = "open"  # open | asked | answered | superseded | expired

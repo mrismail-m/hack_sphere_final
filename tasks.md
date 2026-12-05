@@ -96,7 +96,7 @@ Status legend: `[ ]` todo · `[~]` in progress (put your name) · `[x]` done (pu
 - **Refs:** FR-4.x, ENG-3, RB-3.
 
 ### U6 · Questions, confirmation gate, FSM, engine for new orders + board query (M1, 11:05–11:15, finish by M1)
-- [ ] **Files:** `backend/app/domain/{questions,confirm,fsm,versions,engine,queries}.py`, `tests/test_domain_flow.py`.
+- [x] **Files:** `backend/app/domain/{questions,confirm,fsm,versions,engine,queries}.py`, `tests/test_domain_flow.py`.
 - **Do:**
   - Issue queue + priority (arch §10 one-question policy).
   - `pending_questions` with option IDs `q{id}:{key}`.
@@ -396,6 +396,14 @@ Ubaid emits these keys with these `facts`; Adeel renders them. Add new keys here
 | `cancelled` | order cancelled | order_id | — |
 | `price_info` / `balance_info` | queries | item{name, price, available} / balance, limit | — |
 | `rate_limited`, `media_rejected`, `voice_unclear`, `photo_unclear`, `sorry_retry` | degradations | — | — |
+| `ask_what_change` | customer tapped Edit / "Kuch change" / "Kam karein", or asked for history with none on file | order_id (null if no order), no_history? | — (free text answer) |
+
+Registry notes (U6, Ubaid; all extra facts are optional for templates):
+- `ask_item_choice` also carries `unknown` (true = item not stocked, e.g. an unlisted variant); its last option is then `skip` ("Nahi chahiye").
+- `ask_substitute` also carries `from_history` (line came from "same as last time"), `line_diff` and `qty_display`.
+- `price_info.item` also carries `unit` (sale unit for "Rs X/unit").
+- `confirm_summary.lines[]` also carries `name_ur` and `match_method`; `delivery` may be null.
+- Option ids are always `q{pending_question_id}:{key}`; send them back unchanged as `interactive_id`.
 
 ---
 
@@ -419,3 +427,4 @@ Ubaid emits these keys with these `facts`; Adeel renders them. Add new keys here
 Format: `- [ ] <from> → <to>: what, why (task ID)`. The owner ticks it when done.
 
 - [ ] _(empty)_
+- [ ] Ubaid → Adeel: set `TurnContext.raw_text` (customer text or transcript) when calling the engine (D-031), so a typed "haan" can confirm and "haan lekin…" cannot; render the new `ask_what_change` key (U6)

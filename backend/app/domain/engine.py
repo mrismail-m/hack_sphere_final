@@ -1,66 +1,25 @@
-"""Domain engine contract (agents.md §4.3).
+"""Domain engine contract (agents.md §4.3): the only entry points the pipeline, channels and owner API call.
 
-U1 stub: every entry point returns a fixed `echo` plan so the pipeline and UI can be built end to end.
-The real engine replaces these bodies in U6-U9; the signatures stay frozen.
+handle_extraction / handle_interactive are real (U6). Owner actions are stubs until U9; signatures are frozen.
 """
 from __future__ import annotations
 
 import hashlib
 import hmac
-from dataclasses import dataclass, field
-from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sqlmodel import Session
 
 from backend.app.config import get_settings
-from backend.app.db import get_engine
+from backend.app.db import get_engine, immediate_session
 from backend.app.domain import matching
+from backend.app.domain.contracts import DomainEvent, DomainResult, Option, ReplyPlan, TurnContext  # noqa: F401
+from backend.app.domain.flow import Turn
+from backend.app.importer.schemas import mask_phone
 from backend.app.models import Customer
 
 if TYPE_CHECKING:
     from backend.app.pipeline.schemas import Extraction
-
-
-@dataclass
-class TurnContext:
-    customer_id: str          # pseudonymous "C-xxxx"
-    channel: str
-    trace_id: str
-    language: str             # "roman_urdu" | "urdu" | "english" | "mixed"
-    now: datetime
-    input_type: str           # "text" | "audio" | "image" | "interactive"
-    raw_text_hash: str | None = None
-    media_sha256: str | None = None
-    stt_confidence: float | None = None
-
-
-@dataclass
-class Option:
-    id: str                   # "q{pending_question_id}:{option_key}"
-    label: str                # button title / list row title
-    description: str | None = None
-
-
-@dataclass
-class ReplyPlan:
-    template_key: str         # e.g. "ask_substitute", "confirm_summary", "v2_diff", "holding_owner"
-    facts: dict[str, Any]     # every number/name the template may print, computed by code
-    options: list[Option] = field(default_factory=list)
-    attach_invoice: tuple[str, int] | None = None   # (order_id, version)
-
-
-@dataclass
-class DomainEvent:
-    type: str                 # "order_updated", "decision_created", "stock_changed", "low_stock", ...
-    payload: dict[str, Any]
-
-
-@dataclass
-class DomainResult:
-    replies: list[ReplyPlan]
-    events: list[DomainEvent]
-    flags: list[str]          # risk flag names for the trace
 
 
 def _echo(text: str) -> DomainResult:
@@ -74,18 +33,31 @@ def customer_pid(sender_e164: str) -> str:
 
 
 def resolve_customer(sender_e164: str, channel: str) -> tuple[str, bool]:
-    """(customer_id, is_new). Stub: looks the number up but does not create a row yet (U6)."""
-    with Session(get_engine()) as s:
-        row = s.get(Customer, customer_pid(sender_e164))
-    return customer_pid(sender_e164), row is None
+    """(customer_id, is_new). Unknown numbers get a row with credit limit 0 and the stricter type (D-017)."""
+    pid = customer_pid(sender_e164)
+    with immediate_session() as s:
+        if s.get(Customer, pid) is not None:
+            return pid, False
+        s.add(Customer(id=pid, phone_e164=sender_e164, phone_masked=mask_phone(sender_e164),
+                       customer_type="household", credit_limit_paisa=0, default_payment="credit"))
+    return pid, True
+
+
+def _run(ctx: TurnContext, fn) -> DomainResult:
+    with immediate_session() as s:
+        turn = Turn(s, ctx)
+        if turn.customer is None:
+            return DomainResult([ReplyPlan("sorry_retry", {})], [], ["UNKNOWN_CUSTOMER"])
+        fn(turn)
+        return turn.result()
 
 
 def handle_extraction(ctx: TurnContext, ex: Extraction) -> DomainResult:
-    return _echo(getattr(ex, "transcript", "") or "")
+    return _run(ctx, lambda t: t.run_extraction(ex))
 
 
 def handle_interactive(ctx: TurnContext, interactive_id: str) -> DomainResult:
-    return _echo(interactive_id)
+    return _run(ctx, lambda t: t.run_interactive(interactive_id))
 
 
 # owner actions (called by owner/api.py)
