@@ -1,4 +1,4 @@
-"""Command line: python -m backend.app.cli <seed | import DIR | reset-demo | reset-customer PHONE>."""
+"""Command line: python -m backend.app.cli <seed | import DIR | reset-demo | reset-customer PHONE | replay FILE>."""
 import argparse
 import json
 import sys
@@ -27,6 +27,10 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("reset-demo", help="wipe the database and reload seed/ files")
     p_rc = sub.add_parser("reset-customer", help="clear one customer's orders/chat and reload them from seed/")
     p_rc.add_argument("phone")
+    p_rp = sub.add_parser("replay", help="send a seed/practice/*.jsonl file through the running app's /sim chat")
+    p_rp.add_argument("file", type=Path)
+    p_rp.add_argument("--base", default="http://127.0.0.1:8000", help="running app (must be localhost)")
+    p_rp.add_argument("--no-wait", action="store_true", help="ignore delay_s")
     args = parser.parse_args(argv)
 
     init_db()
@@ -50,6 +54,13 @@ def main(argv: list[str] | None = None) -> int:
         return _print(loader.reset_demo())
     if args.cmd == "reset-customer":
         return _print(loader.reset_customer(args.phone))
+    if args.cmd == "replay":
+        import httpx
+
+        from backend.app.replay import replay
+
+        with httpx.Client(base_url=args.base, timeout=120) as client:
+            return 1 if replay(args.file, client, sleep=not args.no_wait) else 0
     return 2
 
 

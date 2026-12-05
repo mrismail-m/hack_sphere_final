@@ -1,4 +1,5 @@
-# Risk thresholds (arch §10). Tunable defaults, not from the brief (D-018).
+# Risk thresholds (arch §10). Tunable defaults, not from the brief (D-018). Checked against
+# tests/eval_messages.csv (32 team-written messages, 100% on 2026-12-05): no value needed changing.
 # Runtime overrides live in the `settings` table (audited).
 household: {max_qty: {kg: 20, litre: 10, dozen: 5, piece: 30, pack: 20}, high_value_credit_rs: 10000}
 wholesale: {max_qty: {kg: 500, litre: 200, dozen: 100, piece: 1000, pack: 500}, high_value_credit_rs: 50000}

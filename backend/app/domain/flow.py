@@ -181,7 +181,10 @@ class Turn:
         # A clean answer to the question on screen is never "frustration", however fast it came.
         if q and not lines and not edits and not risk.caps_angry(text) and self.answer_text(q, answer, text):
             return
-        waiting = q is not None and q.kind != "v2_ack"  # v2 needs no reply, so it is not a pending question
+        # A burst only means frustration when the messages carry nothing to act on ("??", "hello?"): a fast
+        # complaint or order must keep its own route (v2 needs no reply, so it is not a pending question).
+        actionable = bool(lines or edits) or intent in OWNER_INTENTS
+        waiting = q is not None and q.kind != "v2_ack" and not actionable
         if risk.negative_sentiment(text, burst, waiting):
             self.route_owner(["NEGATIVE_SENTIMENT"], "sentiment", self.open_order())
             return

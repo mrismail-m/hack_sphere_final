@@ -155,7 +155,7 @@ Status legend: `[ ]` todo · `[~]` in progress (put your name) · `[x]` done (pu
 - **Refs:** FR-7.4–7.6, RB-2 (3 marks), RB-5.
 
 ### U10 · Practice data, eval file, threshold tuning, new-data drill (M3, 12:05–12:35)
-- [ ] **Files:** `seed/practice/*.jsonl` (input data only), `tests/eval_messages.csv`, `tests/test_eval.py`, `config/thresholds.yaml`.
+- [x] **Files:** `seed/practice/*.jsonl` (input data only), `tests/eval_messages.csv`, `tests/test_eval.py`, `config/thresholds.yaml`.
 - **Do:**
   - Write ~30 team-authored eval messages (typos, Roman Urdu variants, units, "haan but…", anger, human request).
   - Put the brief's practice scenarios as **data** in `seed/practice/` for `cli replay`.

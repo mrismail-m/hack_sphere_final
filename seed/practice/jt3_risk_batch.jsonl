@@ -1,0 +1,5 @@
+{"customer": "seed:1", "text": "500 kg cheeni bhej dein", "extraction": {"intent": "new_order", "lines": [{"raw_span": "500 kg cheeni", "item": "cheeni", "quantity": 500, "quantity_text": "500", "unit": "kg", "unit_text": "kg"}]}, "expect": {"template": "ask_qty_sanity", "flags": ["QTY_SANITY"]}}
+{"customer": "seed:1", "tap": "suggested", "expect": {"template": "confirm_summary"}}
+{"customer": "seed:1", "text": "5 kg cheeni", "delay_s": 5, "extraction": {"intent": "new_order", "lines": [{"raw_span": "5 kg cheeni", "item": "cheeni", "quantity": 5, "quantity_text": "5", "unit": "kg", "unit_text": "kg"}]}, "expect": {"template": "ask_duplicate", "flags": ["DUPLICATE_SUSPECT"]}}
+{"customer": "new", "text": "Rs 18,000 ka saman udhaar chahiye", "extraction": {"intent": "new_order", "payment_hint": "credit", "stated_amount_rs": 18000}, "expect": {"template": "holding_owner", "flags": ["NEW_NUMBER_CREDIT", "HIGH_VALUE_CREDIT"]}}
+{"customer": "seed:1", "text": "Kal wale anday kharab niklay thay", "extraction": {"intent": "complaint", "lines": [{"raw_span": "anday", "item": "anday"}]}, "expect": {"template": "holding_owner", "flags": ["COMPLAINT"]}}

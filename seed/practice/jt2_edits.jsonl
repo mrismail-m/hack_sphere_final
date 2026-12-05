@@ -1,0 +1,6 @@
+{"customer": "seed:1", "text": "2 kg chawal, dedh dozen anday, aur wohi doodh jo pichli baar liya tha", "extraction": {"intent": "new_order", "lines": [{"raw_span": "2 kg chawal", "item": "chawal", "quantity": 2, "quantity_text": "2", "unit": "kg", "unit_text": "kg"}, {"raw_span": "dedh dozen anday", "item": "anday", "quantity": 1.5, "quantity_text": "dedh", "unit": "dozen", "unit_text": "dozen"}, {"raw_span": "wohi doodh jo pichli baar liya tha", "item": "doodh", "is_history_ref": true}]}, "expect": {"template": "ask_substitute"}}
+{"customer": "seed:1", "tap": "yes", "expect": {"template": "confirm_summary", "total_paisa": 145000}}
+{"customer": "seed:1", "tap": "confirm", "expect": {"template": "order_confirmed"}}
+{"customer": "seed:1", "text": "Make the rice 5 kg and remove the eggs.", "extraction": {"intent": "edit_order", "edits": [{"op": "set_quantity", "target": "rice", "quantity": 5, "quantity_text": "5", "unit": "kg"}, {"op": "remove", "target": "eggs"}]}, "expect": {"template": "v2_diff", "total_paisa": 187000}}
+{"owner": "packed"}
+{"customer": "seed:1", "text": "Deliver tomorrow instead.", "extraction": {"intent": "edit_order", "edits": [{"op": "change_delivery", "delivery_when": "tomorrow"}]}, "expect": {"template": "edit_blocked_packed", "flags": ["EDIT_AFTER_PACKED"]}}
