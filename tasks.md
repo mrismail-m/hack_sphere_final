@@ -258,7 +258,7 @@ Status legend: `[ ]` todo · `[~]` in progress (put your name) · `[x]` done (pu
 - **Refs:** FR-5.3, FR-8.1, RB-5 (7 marks).
 
 ### A9 · Exports + trace API (M2, 11:55–12:05)
-- [ ] **Files:** `backend/app/outputs/exports.py`, `backend/app/trace/api.py`, `tests/test_outputs_exports.py`.
+- [x] **Files:** `backend/app/outputs/exports.py`, `backend/app/trace/api.py`, `tests/test_outputs_exports.py`.
 - **Do:**
   - `stock_*.xlsx/.csv` and `ledger_*.xlsx` (Sales, Credit ledger with running balance, Summary) + CSV `utf-8-sig` (arch §14.3–14.4).
   - Trace API: `GET /api/traces`, `GET /api/traces/{id}` (spans with raw usage), `GET /api/traces/export.jsonl`.
