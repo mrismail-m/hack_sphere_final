@@ -39,6 +39,10 @@ async def send(msg: OutgoingMessage) -> SendResult:
         return SendResult(False, None, "NO_REPLY_CHANNEL")
     if channel not in enabled:
         return SendResult(False, None, "CHANNEL_DISABLED")
+    if channel == "sim":
+        from backend.app.channels.sim import send_sim
+
+        return await send_sim(msg)
     if channel != "meta":
         return SendResult(False, None, "CHANNEL_UNAVAILABLE")
 
