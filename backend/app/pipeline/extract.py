@@ -60,6 +60,7 @@ async def extract_text(
     candidate_names: Sequence[str] = (),
     aliases: Sequence[str] = (),
     private_values: Iterable[str] = (),
+    max_attempts: int = 3,
 ) -> TextExtraction:
     private_values = tuple(private_values)
     cleaned = redact(text, private_values)
@@ -81,6 +82,7 @@ async def extract_text(
     code_span(trace_id, "injection_scan", None, None, flags)
     extraction = await router.extract(
         trace_id, instructions, json.dumps(payload, ensure_ascii=False), validate_extraction,
+        max_attempts=max_attempts,
     )
     detection = detect_language(cleaned, extraction.language)
     extraction = extraction.model_copy(update={"language": detection.primary_language, "transcript": None})

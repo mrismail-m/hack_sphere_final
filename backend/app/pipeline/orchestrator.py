@@ -17,10 +17,11 @@ from backend.app.llm.groq_client import GroqClient
 from backend.app.llm.router import ExtractionUnavailable, TextRouter
 from backend.app.models.customers import Alias, ConversationState, Customer, PendingQuestion
 from backend.app.models.system import Message
-from backend.app.pipeline.extract import extract_text
+from backend.app.pipeline.extract import TextExtraction, extract_text
 from backend.app.pipeline.ingest import claim_message, finish_message
 from backend.app.pipeline.langdetect import detect_language
 from backend.app.pipeline.media import prepare_media
+from backend.app.pipeline.stt import extract_voice
 from backend.app.replies.phrasing import phrase
 from backend.app.replies.render import render
 from backend.app.safety.ratelimit import RateLimiter
@@ -93,6 +94,27 @@ def _remember_language(customer_id: str, language: str) -> None:
             session.commit()
 
 
+def _record_transcript(msg: IncomingMessage, transcript: str) -> None:
+    with Session(get_engine()) as session:
+        inbound = session.exec(select(Message).where(
+            Message.channel == msg.channel, Message.direction == "in",
+            Message.provider_msg_id == redact(msg.provider_msg_id),
+        )).first()
+        if inbound is not None:
+            inbound.text_redacted = transcript
+            session.add(inbound)
+            session.commit()
+
+
+def _safe_intent(parsed: TextExtraction):
+    if not parsed.flags:
+        return parsed.extraction
+    return parsed.extraction.model_copy(update={
+        "intent": "request_human", "lines": [], "edits": [],
+        "answer_to_pending": None, "payment_hint": "unknown", "stated_amount_rs": None,
+    })
+
+
 def _conversation(customer_id: str) -> tuple[str | None, str | None, list[str]]:
     with Session(get_engine()) as session:
         state = session.get(ConversationState, customer_id)
@@ -156,19 +178,34 @@ async def process_message(msg: IncomingMessage) -> None:
                     context.language = parsed.detection.primary_language
                     if preferred_language != context.language:
                         _remember_language(customer_id, context.language)
-                    extraction = parsed.extraction
-                    if parsed.flags:
-                        extraction = extraction.model_copy(update={
-                            "intent": "request_human", "lines": [], "edits": [],
-                            "answer_to_pending": None, "payment_hint": "unknown", "stated_amount_rs": None,
-                        })
-                    result = engine.handle_extraction(context, extraction)
+                    result = engine.handle_extraction(context, _safe_intent(parsed))
                     for plan in result.replies:
                         if plan.template_key == "echo":
                             plan.facts = {"text": text}
+            elif msg.type == "audio":
+                try:
+                    audio, mime = prepare_media(msg.media_bytes, msg.media_mime)
+                except ValueError:
+                    tracer.code_span(trace_id, "media_validation", None, None, ["MEDIA_REJECTED"])
+                    result = engine.DomainResult([engine.ReplyPlan("media_rejected", {})], [], [])
+                else:
+                    voice = await extract_voice(
+                        _router(), trace_id, audio, mime, terms=engine.vocabulary_terms(),
+                        private_values=private_values, recent_turns=recent_turns,
+                    )
+                    if voice is None:
+                        result = engine.DomainResult([engine.ReplyPlan("voice_unclear", {})], [], [])
+                    else:
+                        parsed = voice.parsed
+                        context.language = parsed.detection.primary_language
+                        context.raw_text = parsed.redacted_text
+                        context.stt_confidence = voice.confidence
+                        _remember_language(customer_id, context.language)
+                        _record_transcript(msg, parsed.redacted_text)
+                        result = engine.handle_extraction(context, _safe_intent(parsed))
             else:
-                key = {"audio": "voice_unclear", "image": "photo_unclear"}.get(msg.type, "media_rejected")
-                if msg.type in {"audio", "image"}:
+                key = {"image": "photo_unclear"}.get(msg.type, "media_rejected")
+                if msg.type == "image":
                     try:
                         prepare_media(msg.media_bytes, msg.media_mime)
                     except ValueError:

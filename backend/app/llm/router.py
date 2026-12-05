@@ -63,6 +63,7 @@ class TextRouter:
         instructions: str,
         prompt: str,
         validate: Callable[[Extraction], None] | None = None,
+        *, max_attempts: int = 3,
     ) -> Extraction:
         key = sha256(json.dumps([instructions, prompt]).encode("utf-8")).digest()
         if key in self.cache:
@@ -75,17 +76,19 @@ class TextRouter:
 
         schema = Extraction.model_json_schema()
         correction = ""
-        attempted = False
+        attempts = 0
         for provider, model, client in self.routes:
+            if attempts >= max_attempts:
+                break
             now = self.clock()
             circuit = self.circuits[provider]
             if client is None or now < max(circuit.until, self.model_cooldowns.get((provider, model), 0)):
                 continue
 
             async with tracer.span(trace_id, "extract_order", provider, model) as span:
-                if attempted:
+                if attempts:
                     span.add_flags(["LLM_FALLBACK"])
-                attempted = True
+                attempts += 1
                 try:
                     async with asyncio.timeout(self.timeout):
                         reply = await client.generate(model, instructions, prompt + correction, schema)
