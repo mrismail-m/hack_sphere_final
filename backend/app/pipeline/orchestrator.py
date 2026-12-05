@@ -21,6 +21,7 @@ from backend.app.pipeline.extract import TextExtraction, extract_text
 from backend.app.pipeline.ingest import claim_message, finish_message
 from backend.app.pipeline.langdetect import detect_language
 from backend.app.pipeline.media import prepare_media
+from backend.app.pipeline.ocr import extract_photo
 from backend.app.pipeline.stt import extract_voice
 from backend.app.replies.phrasing import phrase
 from backend.app.replies.render import render
@@ -107,7 +108,7 @@ def _record_transcript(msg: IncomingMessage, transcript: str) -> None:
 
 
 def _safe_intent(parsed: TextExtraction):
-    if not parsed.flags:
+    if "INJECTION_SUSPECT" not in parsed.flags:
         return parsed.extraction
     return parsed.extraction.model_copy(update={
         "intent": "request_human", "lines": [], "edits": [],
@@ -203,15 +204,24 @@ async def process_message(msg: IncomingMessage) -> None:
                         _remember_language(customer_id, context.language)
                         _record_transcript(msg, parsed.redacted_text)
                         result = engine.handle_extraction(context, _safe_intent(parsed))
+            elif msg.type == "image":
+                try:
+                    photo, mime = prepare_media(msg.media_bytes, msg.media_mime)
+                except ValueError:
+                    tracer.code_span(trace_id, "media_validation", None, None, ["MEDIA_REJECTED"])
+                    result = engine.DomainResult([engine.ReplyPlan("media_rejected", {})], [], [])
+                else:
+                    parsed = await extract_photo(trace_id, photo, mime, private_values=private_values)
+                    if parsed is None:
+                        result = engine.DomainResult([engine.ReplyPlan("photo_unclear", {})], [], [])
+                    else:
+                        context.language = parsed.detection.primary_language
+                        context.raw_text = parsed.redacted_text
+                        _remember_language(customer_id, context.language)
+                        _record_transcript(msg, parsed.redacted_text)
+                        result = engine.handle_extraction(context, _safe_intent(parsed))
             else:
-                key = {"image": "photo_unclear"}.get(msg.type, "media_rejected")
-                if msg.type == "image":
-                    try:
-                        prepare_media(msg.media_bytes, msg.media_mime)
-                    except ValueError:
-                        key = "media_rejected"
-                        tracer.code_span(trace_id, "media_validation", None, None, ["MEDIA_REJECTED"])
-                result = engine.DomainResult([engine.ReplyPlan(key, {})], [], [])
+                result = engine.DomainResult([engine.ReplyPlan("media_rejected", {})], [], [])
 
             tracer.code_span(trace_id, "domain_result", None, None, result.flags)
             status = "processed"
