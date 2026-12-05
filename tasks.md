@@ -61,7 +61,7 @@ Status legend: `[ ]` todo · `[~]` in progress (put your name) · `[x]` done (pu
 - **Refs:** ENG-1, FR-2.1, FR-4.4.
 
 ### U3 · Units + Roman Urdu normalizer (M1, 10:20–10:45)
-- [ ] **Files:** `backend/app/domain/{units,normalizer}.py`, `config/units.yaml`, `tests/test_domain_units.py`.
+- [x] **Files:** `backend/app/domain/{units,normalizer}.py`, `config/units.yaml`, `tests/test_domain_units.py`.
 - **Do:** everything in architecture §8 (fraction words, number words, Urdu/Arabic-Indic digits, kilo/gram/litre/paao/darjan/ser/maund, pack words from `pack_sizes`, dozen vs piece) and §7.1 (normalizer, phonetic key, postposition stripping, Urdu-script alias map). Return a base quantity plus conflict/ambiguity flags.
 - **Acceptance (pytest):**
   - Conversions: `dedh dozen` → 18 pcs · `paao` → 250 g · `aadha kilo` → 500 g · `sawa kilo` → 1250 g · `paune do kilo` → 1750 g · `dhai sau gram` → 250 g · `۲ kg` → 2000 g.

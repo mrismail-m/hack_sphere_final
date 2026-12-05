@@ -21,7 +21,6 @@ number_words:
   gyarah: 11
   barah: 12
   bees: 20
-  sau: 100
 
 # Fractions: value alone, or how they modify a following number n.
 fractions:
@@ -80,4 +79,53 @@ units:
   eggs:     {base: piece, amount: 1}
 
 # Wholesale pack words: size comes from the product's pack_sizes column; no size -> ask.
-pack_words: [peti, carton, bori]
+pack_words: [peti, carton, bori, bag]
+
+# Multiply the number read so far: "do sau" = 200, "dhai sau gram" = 250 g.
+multipliers:
+  sau: 100
+  hazar: 1000
+  hazaar: 1000
+
+# Urdu-script words -> Roman form used by units.py and normalizer.py (arch §7.1 step 5).
+urdu_script:
+  ایک: ek
+  دو: do
+  تین: teen
+  چار: char
+  پانچ: paanch
+  چھ: chhe
+  سات: saat
+  آٹھ: aath
+  نو: nau
+  دس: das
+  بارہ: barah
+  بیس: bees
+  سو: sau
+  ہزار: hazar
+  آدھا: aadha
+  آدھی: aadha
+  پونا: pauna
+  پونے: paune
+  سوا: sawa
+  ڈیڑھ: dedh
+  ڈھائی: dhai
+  ساڑھے: saadhe
+  پاؤ: paao
+  سیر: ser
+  من: man
+  کلو: kilo
+  گرام: gram
+  لیٹر: litre
+  درجن: darjan
+  پیکٹ: packet
+  ڈبہ: dabba
+  پیٹی: peti
+  بوری: bori
+  دودھ: doodh
+  چاول: chawal
+  انڈے: anday
+  انڈا: anda
+  چینی: cheeni
+  آٹا: atta
+  گھی: ghee

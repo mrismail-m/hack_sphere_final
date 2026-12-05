@@ -22,6 +22,7 @@ from backend.app.db import get_engine, immediate_session, init_db
 from backend.app.domain.engine import customer_pid
 from backend.app.domain.ids import next_order_id
 from backend.app.domain.ledger import balance_paisa
+from backend.app.domain.normalizer import normalize, phonetic_key
 from backend.app.domain.stock import available_base
 from backend.app.importer.schemas import (
     CustomerIn, OrderHistoryIn, PriceUpdateIn, ProductIn, StockIn, UnitDef, mask_phone, normalize_phone, parse_bulk_rule,
@@ -242,12 +243,12 @@ def _group_keys(parsed: list[dict]) -> dict[str, str | None]:
 
 
 def rebuild_catalog_aliases(s: Session) -> None:
-    """Catalog aliases -> `aliases` rows. Owner/auto aliases are kept. Phonetic keys are refined in U3."""
+    """Catalog aliases -> `aliases` rows (normalized + phonetic key). Owner/auto aliases are kept."""
     s.exec(delete(Alias).where(Alias.source == "catalog"))
     for p in s.exec(select(Product).where(Product.active == True)).all():  # noqa: E712
-        names = [p.name_en.lower(), *(p.aliases or [])] + ([p.name_ur] if p.name_ur else [])
-        for name in dict.fromkeys(names):
-            s.add(Alias(alias_norm=name, phonetic_key=name, sku=p.sku, source="catalog"))
+        names = [p.name_en, *(p.aliases or [])] + ([p.name_ur] if p.name_ur else [])
+        for name in dict.fromkeys(n for n in map(normalize, names) if n):
+            s.add(Alias(alias_norm=name, phonetic_key=phonetic_key(name), sku=p.sku, source="catalog"))
 
 
 def apply_products(s: Session, rows, report: ImportReport) -> None:
