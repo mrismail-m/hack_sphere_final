@@ -1,0 +1,17 @@
+.env
+data/
+outputs/
+logs/
+inputs/*
+!inputs/README.md
+*.db
+*.db-wal
+*.db-shm
+*.sqlite*
+*.log
+__pycache__/
+.venv/
+node_modules/
+frontend/dist/
+.pytest_cache/
+playwright-report/

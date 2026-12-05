@@ -1,0 +1,69 @@
+# Unit + fraction word table (arch §8). Read by domain/units.py; quantities convert to integer base units.
+digits:                      # Urdu (U+06F0-06F9) and Arabic-Indic (U+0660-0669) -> 0-9
+  urdu: "۰۱۲۳۴۵۶۷۸۹"
+  arabic_indic: "٠١٢٣٤٥٦٧٨٩"
+
+number_words:
+  ek: 1
+  aik: 1
+  do: 2
+  teen: 3
+  char: 4
+  chaar: 4
+  paanch: 5
+  panch: 5
+  chhe: 6
+  che: 6
+  saat: 7
+  aath: 8
+  nau: 9
+  das: 10
+  gyarah: 11
+  barah: 12
+  bees: 20
+  sau: 100
+
+# Fractions: value alone, or how they modify a following number n.
+fractions:
+  aadha:  {alone: "0.5"}
+  adha:   {alone: "0.5"}
+  pauna:  {alone: "0.75", with_n: "-0.25"}
+  paune:  {alone: "0.75", with_n: "-0.25"}
+  pone:   {alone: "0.75", with_n: "-0.25"}
+  sawa:   {alone: "1.25", with_n: "+0.25"}
+  dedh:   {alone: "1.5"}
+  dairh:  {alone: "1.5"}
+  dhai:   {alone: "2.5"}
+  dhaai:  {alone: "2.5"}
+  arhai:  {alone: "2.5"}
+  saadhe: {with_n: "+0.5", min_n: 3}
+  sarhe:  {with_n: "+0.5", min_n: 3}
+
+# Unit words -> base unit and amount. `ser` uses SER_GRAMS (D-029) and is always confirmed.
+units:
+  kilo:     {base: g, amount: 1000}
+  kg:       {base: g, amount: 1000}
+  kilogram: {base: g, amount: 1000}
+  gram:     {base: g, amount: 1}
+  gm:       {base: g, amount: 1}
+  g:        {base: g, amount: 1}
+  paao:     {base: g, amount: 250, ambiguous_for: [ml, pack]}
+  pao:      {base: g, amount: 250, ambiguous_for: [ml, pack]}
+  pav:      {base: g, amount: 250, ambiguous_for: [ml, pack]}
+  ser:      {base: g, amount: ser_grams, always_ambiguous: true}
+  seer:     {base: g, amount: ser_grams, always_ambiguous: true}
+  man:      {base: g, amount: 40_ser, wholesale_only: true}
+  maund:    {base: g, amount: 40_ser, wholesale_only: true}
+  litre:    {base: ml, amount: 1000}
+  liter:    {base: ml, amount: 1000}
+  l:        {base: ml, amount: 1000}
+  darjan:   {base: piece, amount: 12}
+  darjen:   {base: piece, amount: 12}
+  dozen:    {base: piece, amount: 12}
+  packet:   {base: pack, amount: 1}
+  pkt:      {base: pack, amount: 1}
+  pack:     {base: pack, amount: 1}
+  dabba:    {base: pack, amount: 1}
+
+# Wholesale pack words: size comes from the product's pack_sizes column; no size -> ask.
+pack_words: [peti, carton, bori]

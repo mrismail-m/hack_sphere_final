@@ -1,0 +1,14 @@
+# Risk thresholds (arch §10). Tunable defaults, not from the brief (D-018).
+# Runtime overrides live in the `settings` table (audited).
+household: {max_qty: {kg: 20, litre: 10, dozen: 5, piece: 30, pack: 20}, high_value_credit_rs: 10000}
+wholesale: {max_qty: {kg: 500, litre: 200, dozen: 100, piece: 1000, pack: 500}, high_value_credit_rs: 50000}
+new_number: {credit_limit_rs: 0, min_completed_orders: 2, min_days_known: 7}
+duplicate_window_s: 120          # D-016
+confidence: {final_min: 0.6, catalog_min: 0.7, intent_min: 0.6}
+absurd_total_multiple_of_p90: 3
+rate_limit: {msgs_per_min: 6, orders_per_hour: 5}
+media: {max_image_mb: 5, max_audio_s: 120}
+question_expiry_min: 30
+max_clarifications: 3            # then escalate to owner
+suggest: {min_similarity: 0.8, min_lead: 0.1}   # "did you mean" rule
+sentiment: {caps_ratio: 0.7, caps_min_letters: 8, burst_msgs: 3, burst_window_s: 30}

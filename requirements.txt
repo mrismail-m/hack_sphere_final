@@ -1,0 +1,25 @@
+# Pinned (Python 3.12). Shared, append-only: add new lines at the bottom; never reorder or remove others' lines.
+fastapi==0.165.1
+uvicorn[standard]==0.55.0
+sqlmodel==0.0.50
+pydantic-settings==2.16.4
+python-dotenv==1.2.4
+httpx==0.29.0
+google-genai==3.7.0
+groq==1.7.0
+rapidfuzz==3.14.7
+pandas==3.1.2
+openpyxl==3.1.5
+xlsxwriter==3.3.5
+jinja2==3.1.6
+playwright==1.65.3
+fpdf2==2.9.0
+uharfbuzz==0.57.0
+twilio==9.14.0
+pillow==13.0.0
+python-multipart==0.0.34
+pyjwt==2.15.1
+bcrypt==5.1.0
+pyyaml==6.0.4
+pytest==9.2.0
+# faster-whisper (optional local STT): install separately if LOCAL_STT_ENABLED=true

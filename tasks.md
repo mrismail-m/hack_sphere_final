@@ -31,7 +31,7 @@ Status legend: `[ ]` todo · `[~]` in progress (put your name) · `[x]` done (pu
 ## Ubaid: data model + domain engine
 
 ### U1 · Skeleton, models, shared files, domain stub (M0, 10:00–10:20)
-- [ ] **Files:** `backend/app/{__init__,main,config,db}.py`, `backend/app/models/*.py`, `backend/app/domain/engine.py` (stub), `backend/app/domain/queries.py` (stub), `.gitignore`, `requirements.txt`, `.env.example`, `seed/{products,customers,order_history}.csv`, `config/{thresholds,units}.yaml`, `tests/conftest.py`.
+- [x] **Files:** `backend/app/{__init__,main,config,db}.py`, `backend/app/models/*.py`, `backend/app/domain/engine.py` (stub), `backend/app/domain/queries.py` (stub), `.gitignore`, `requirements.txt`, `.env.example`, `seed/{products,customers,order_history}.csv`, `config/{thresholds,units}.yaml`, `tests/conftest.py`.
 - **Do:**
   - FastAPI app with lifespan creating `data/`, `outputs/`, `logs/`, DB init (WAL pragmas, arch §3).
   - `/health` returns DB OK and git SHA.
