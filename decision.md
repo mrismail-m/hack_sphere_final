@@ -192,3 +192,11 @@ Status values: **Accepted** (follow it) · **Open** (needs a team answer; use th
 ## D-030 Pre-event work
 - Status: **Open**. Confirm with the organizers.
 - Default: before 10:00 only accounts, keys, installs and test media (Meta app/token/allow-list, Twilio sandbox, ngrok, Playwright, fonts). All application code is written inside the build window.
+
+## D-031 TurnContext carries the customer's raw text
+- Status: Accepted
+- Date / by: 2026-12-05, Ubaid
+- Context: the confirmation gate (D-019) must check that a text reply is a *pure* confirmation ("haan", "ok") and not "haan lekin rice 5 kg". `Extraction.transcript` is null for text messages, so the domain never saw the words.
+- Decision: `TurnContext` gains an optional `raw_text: str | None = None` (the customer's text, or the voice/photo transcript). The orchestrator fills it. Domain code only reads it; it never goes to an LLM from `domain/`.
+- Alternatives: rely on the LLM's `answer_to_pending.kind == "yes"` only (rejected: "yes, but…" would confirm the wrong basket).
+- Consequences: Adeel's orchestrator sets `raw_text` when building `TurnContext`. Without it, a text "haan" still confirms only when the extraction has no lines and no edits.
