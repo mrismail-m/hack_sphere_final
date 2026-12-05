@@ -70,7 +70,7 @@ Status legend: `[ ]` todo · `[~]` in progress (put your name) · `[x]` done (pu
 - **Refs:** FR-2.4, FR-6.2, RB-1 (4 marks).
 
 ### U4 · Matching + memory (M1, 10:45–11:05)
-- [ ] **Files:** `backend/app/domain/{matching,memory}.py`, `tests/test_domain_matching.py`.
+- [x] **Files:** `backend/app/domain/{matching,memory}.py`, `tests/test_domain_matching.py`.
 - **Do:**
   - 3-stage candidates and hybrid score per architecture §7.2–7.3 (embeddings optional, skip for now).
   - Decision rule §7.5: auto-select / silent pick / ask with prices / "did you mean" ≥ 0.8 similarity and ≥ 0.1 lead.

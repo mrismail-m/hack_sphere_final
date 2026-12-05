@@ -12,3 +12,9 @@ question_expiry_min: 30
 max_clarifications: 3            # then escalate to owner
 suggest: {min_similarity: 0.8, min_lead: 0.1}   # "did you mean" rule
 sentiment: {caps_ratio: 0.7, caps_min_letters: 8, burst_msgs: 3, burst_window_s: 30}
+# Matching score weights and decision rule (arch §7.3, §7.5). Tunable defaults.
+matching:
+  weights: {exact_alias: 1.0, owner_customer: 0.6, owner_global: 0.4, fuzzy: 0.35, history: 0.4, in_stock: 0.1, negative: 1.0}
+  auto_gap: 0.25        # top - runner-up >= gap -> auto-select
+  fuzzy_min: 70         # RapidFuzz score to become a candidate
+  max_options: 10       # WhatsApp list message limit

@@ -15,6 +15,7 @@ from sqlmodel import Session
 
 from backend.app.config import get_settings
 from backend.app.db import get_engine
+from backend.app.domain import matching
 from backend.app.models import Customer
 
 if TYPE_CHECKING:
@@ -106,9 +107,11 @@ def set_order_status(order_id: str, status: str, actor: str) -> DomainResult:
 
 def candidate_names(text: str, customer_id: str, k: int = 10) -> list[str]:
     """For the LLM prompt: names only, never prices."""
-    return []
+    with Session(get_engine()) as s:
+        return matching.candidate_names(s, text, customer_id, k)
 
 
 def vocabulary_terms() -> list[str]:
     """Catalog aliases + brand names + unit words, for the Whisper prompt."""
-    return []
+    with Session(get_engine()) as s:
+        return matching.vocabulary_terms(s)

@@ -23,6 +23,7 @@ from backend.app.domain.engine import customer_pid
 from backend.app.domain.ids import next_order_id
 from backend.app.domain.ledger import balance_paisa
 from backend.app.domain.normalizer import normalize, phonetic_key
+from backend.app.domain.pricing import current_price_paisa
 from backend.app.domain.stock import available_base
 from backend.app.importer.schemas import (
     CustomerIn, OrderHistoryIn, PriceUpdateIn, ProductIn, StockIn, UnitDef, mask_phone, normalize_phone, parse_bulk_rule,
@@ -213,10 +214,6 @@ def _sale_unit(p: Product) -> UnitDef:
     return UnitDef(p.base_unit, p.base_per_sale_unit)
 
 
-def _current_price(s: Session, sku: str) -> int | None:
-    row = s.exec(select(Price).where(Price.sku == sku, Price.effective_from <= utcnow())
-                 .order_by(Price.effective_from.desc(), Price.id.desc())).first()
-    return row.price_paisa if row else None
 
 
 def _set_stock(s: Session, sku: str, target: int, actor: str) -> None:
@@ -281,7 +278,7 @@ def apply_products(s: Session, rows, report: ImportReport) -> None:
         product.active = True
         s.add(product)
         s.flush()
-        if _current_price(s, p["sku"]) != p["price_paisa"]:
+        if current_price_paisa(s, p["sku"]) != p["price_paisa"]:
             s.add(Price(sku=p["sku"], price_paisa=p["price_paisa"], source="daily_file"))
         _replace_bulk(s, p["sku"], p["tiers"])
         if p["stock_base"] is not None:
@@ -414,7 +411,7 @@ def apply_order_history(s: Session, rows, report: ImportReport) -> None:
         s.flush()
         total = 0
         for n, (_, product, item, qty_base) in enumerate(lines, start=1):
-            price = _current_price(s, product.sku) or 0
+            price = current_price_paisa(s, product.sku) or 0
             line_total = _line_total(qty_base, price, product.base_per_sale_unit)
             total += line_total
             s.add(OrderLine(order_id=order.id, version=1, line_no=n, sku=product.sku, qty_base=qty_base,
