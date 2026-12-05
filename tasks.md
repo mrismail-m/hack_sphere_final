@@ -48,7 +48,7 @@ Status legend: `[ ]` todo · `[~]` in progress (put your name) · `[x]` done (pu
 - **Refs:** ENG-1, DQ-4, D-005, D-007.
 
 ### U2 · Importer + seed CLI (M1, 10:20–10:40)
-- [ ] **Files:** `backend/app/importer/{loader,schemas}.py`, `backend/app/cli.py`, `tests/test_domain_importer.py`.
+- [x] **Files:** `backend/app/importer/{loader,schemas}.py`, `backend/app/cli.py`, `tests/test_domain_importer.py`.
 - **Do:**
   - Loader per architecture §17.2: CSV/XLSX/JSON, `dtype=str`, header normalization + synonyms, row validation with error report.
   - Parse bulk rule text ("10+ kg: Rs 300/kg", "None (Rs 30/egg)"), stock strings ("45 kg", "0 packs", "15 dozen") and phone normalization to E.164.

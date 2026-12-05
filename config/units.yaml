@@ -64,6 +64,20 @@ units:
   pkt:      {base: pack, amount: 1}
   pack:     {base: pack, amount: 1}
   dabba:    {base: pack, amount: 1}
+  packs:    {base: pack, amount: 1}
+  packets:  {base: pack, amount: 1}
+  kgs:      {base: g, amount: 1000}
+  grams:    {base: g, amount: 1}
+  litres:   {base: ml, amount: 1000}
+  liters:   {base: ml, amount: 1000}
+  ml:       {base: ml, amount: 1}
+  dozens:   {base: piece, amount: 12}
+  piece:    {base: piece, amount: 1}
+  pieces:   {base: piece, amount: 1}
+  pcs:      {base: piece, amount: 1}
+  pc:       {base: piece, amount: 1}
+  egg:      {base: piece, amount: 1}
+  eggs:     {base: piece, amount: 1}
 
 # Wholesale pack words: size comes from the product's pack_sizes column; no size -> ask.
 pack_words: [peti, carton, bori]
