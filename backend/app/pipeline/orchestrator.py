@@ -131,6 +131,25 @@ def _conversation(customer_id: str) -> tuple[str | None, str | None, list[str]]:
         return state.state if state else None, active.question_key if active else None, list(aliases)
 
 
+async def _attach_sim_invoice(msg: IncomingMessage, context, order: tuple[str, int]) -> None:
+    from backend.app.channels import outbound
+    from backend.app.channels.base import OutgoingMessage
+    from backend.app.outputs.invoice import render_invoice
+
+    lang = "ur" if context.language == "urdu" else "en"
+    async with tracer.span(context.trace_id, "invoice_render") as step:
+        try:
+            file = await render_invoice(order[0], order[1], lang)
+            response = await outbound.send(OutgoingMessage(
+                to_e164=msg.sender_e164, text="رسید" if lang == "ur" else "Invoice",
+                document=file.read_bytes(), filename=file.name, reply_for_msg_id=msg.provider_msg_id,
+            ))
+            if not response.ok:
+                step.set_error(response.error_code or "Invoice send failed")
+        except Exception as exc:
+            step.set_error(type(exc).__name__)
+
+
 async def process_message(msg: IncomingMessage) -> None:
     from backend.app.channels import outbound
     from backend.app.domain import engine
@@ -234,6 +253,8 @@ async def process_message(msg: IncomingMessage) -> None:
                     if not sent.ok:
                         send_span.set_error(sent.error_code or "Outbound send failed")
                         status = "send_failed"
+                if sent.ok and plan.attach_invoice and msg.channel == "sim":
+                    await _attach_sim_invoice(msg, context, plan.attach_invoice)
             if result.events:
                 from backend.app.events.sse import publish
 

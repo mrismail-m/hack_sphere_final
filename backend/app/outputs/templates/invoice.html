@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="{{ lang }}" dir="{{ dir }}">
+<head>
+<meta charset="utf-8">
+<title>{{ labels.invoice }} {{ order_id }} v{{ version }}</title>
+<style>
+  {% if fonts %}
+  @font-face { font-family: Nastaliq; src: url(data:font/ttf;base64,{{ fonts.nastaliq }}) format('truetype'); font-weight: 400 700; }
+  @font-face { font-family: Naskh; src: url(data:font/ttf;base64,{{ fonts.naskh }}) format('truetype'); font-weight: 400 700; }
+  {% endif %}
+  @page { size: A4; margin: 15mm; }
+  * { box-sizing: border-box; }
+  body { margin: 0; color: #1b2623; font: 11pt/1.45 Arial, sans-serif; print-color-adjust: exact; }
+  html[lang="ur"] body { font-family: Nastaliq, Naskh, Arial, sans-serif; line-height: 1.9; }
+  header { border-top: 4px solid #28594a; border-bottom: 1px solid #c9d7d0; padding: 14px 0 18px; }
+  h1 { font-size: 28pt; margin: 2px 0 4px; line-height: 1.4; }
+  html[lang="ur"] h1 { line-height: 1.65; }
+  p { margin: 0; }
+  bdi { font-variant-numeric: tabular-nums; }
+  bdi[dir=ltr] { font-family: Arial, sans-serif; }
+  bdi + bdi { margin-inline-start: .35em; }
+  .reference { display: inline-block; direction: ltr; font: bold 11pt/1.3 Arial, sans-serif; color: #28594a; }
+  .details { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 24px; padding: 15px 0; }
+  html[lang=ur] .details { gap: 7px 24px; padding: 10px 0; }
+  .label { display: block; font-size: .84em; color: #455952; }
+  h2 { font-size: 13pt; margin: 17px 0 5px; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  thead { display: table-header-group; background: #edf3ef; }
+  th, td { text-align: start; border-bottom: 1px solid #d9e3de; padding: 7px 8px; vertical-align: top; overflow-wrap: anywhere; }
+  tr { break-inside: avoid; }
+  th:first-child { width: 46%; }
+  th:nth-child(2) { width: 18%; }
+  .amount { text-align: end; white-space: nowrap; }
+  .muted { color: #55635d; font-size: .84em; }
+  .changes { border: 1px solid #d9e3de; border-radius: 4px; margin: 12px 0 16px; }
+  .change { padding: 7px 10px; break-inside: avoid; }
+  .change strong { display: inline-block; min-width: 75px; }
+  .removed { background: #f9e9e6; color: #7b2d23; }
+  .changed { background: #fff3d9; color: #674b10; }
+  .added { background: #e9f4e9; color: #23583b; }
+  .totals { width: min(100%, 320px); margin-inline-start: auto; margin-top: 16px; break-inside: avoid; }
+  .sum { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; }
+  .grand { border-top: 2px solid #28594a; margin-top: 4px; font-weight: bold; }
+  footer { break-inside: avoid; margin-top: 14px; border-top: 1px solid #c9d7d0; padding-top: 8px; font-size: .83em; color: #455952; }
+</style>
+</head>
+<body>
+<header>
+  <p>{{ shop }}</p>
+  <h1>{{ labels.invoice }}</h1>
+  <p class="reference">{{ order_id }} / v{{ version }}</p>
+</header>
+
+<section class="details">
+  <div><span class="label">{{ labels.date }}</span><bdi dir="ltr">{{ date }}</bdi></div>
+  {% if customer or phone %}
+  <div><span class="label">{{ labels.customer }}</span>
+    {% if customer %}<bdi dir="auto">{{ customer }}</bdi>{% endif %}
+    {% if phone %}<bdi dir="ltr">{{ phone }}</bdi>{% endif %}
+  </div>
+  {% endif %}
+  {% if delivery %}<div><span class="label">{{ labels.delivery }}</span><bdi dir="ltr">{{ delivery }}</bdi></div>{% endif %}
+  {% if payment %}<div><span class="label">{{ labels.payment }}</span>{{ payment }}</div>{% endif %}
+</section>
+
+{% if previous is not none %}
+<h2>{{ labels.updated }}{% if lang == 'en' %}{{ previous }}{% endif %}</h2>
+<div class="changes">
+  {% for change in changes %}
+  <div class="change {{ change.status }}">
+    <strong>{{ change.label }}</strong>
+    {% if change.status == 'removed' %}
+    <s><bdi dir="auto">{{ change.name }}</bdi> <bdi dir="ltr">{{ change.quantity }} | {{ change.amount }}</bdi></s>
+    {% elif change.status == 'changed' %}
+    <bdi dir="auto">{{ change.name }}</bdi>
+    <bdi dir="ltr"><s>{{ change.before_qty }} | {{ change.before_amount }}</s> &rarr; {{ change.quantity }} | {{ change.amount }}</bdi>
+    {% else %}
+    <bdi dir="auto">{{ change.name }}</bdi> <bdi dir="ltr">{{ change.quantity }} | {{ change.amount }}</bdi>
+    {% endif %}
+  </div>
+  {% endfor %}
+  <div class="change">{{ labels.delta }} <bdi dir="ltr">{{ delta }}</bdi></div>
+</div>
+{% endif %}
+
+<table>
+  <thead><tr><th>{{ labels.item }}</th><th>{{ labels.quantity }}</th>
+      <th class="amount">{{ labels.unit_price }}</th><th class="amount">{{ labels.line }}</th></tr></thead>
+  <tbody>
+  {% for item in rows %}
+  <tr{% if item.status %} class="{{ item.status }}"{% endif %}>
+    <td><bdi dir="auto">{{ item.name }}</bdi><br><bdi dir="ltr" class="muted">{{ item.sku }}{% if item.rule %} / {{ item.rule }}{% endif %}</bdi></td>
+    <td><bdi dir="ltr">{{ item.quantity }}</bdi></td>
+    <td class="amount"><bdi dir="ltr">{{ item.unit_price }}</bdi></td>
+    <td class="amount"><bdi dir="ltr">{{ item.amount }}</bdi></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<section class="totals">
+  <div class="sum"><span>{{ labels.subtotal }}</span><bdi dir="ltr">{{ subtotal }}</bdi></div>
+  {% if discount %}<div class="sum"><span>{{ labels.discount }}</span><bdi dir="ltr">{{ discount }}</bdi></div>{% endif %}
+  <div class="sum grand"><span>{{ labels.total }}</span><bdi dir="ltr">{{ total }}</bdi></div>
+  {% if credit %}
+  <div class="sum"><span>{{ labels.credit }}</span><bdi dir="ltr">{{ credit[0] }} &rarr; {{ credit[1] }}</bdi></div>
+  <div class="sum"><span>{{ labels.limit }}</span><bdi dir="ltr">{{ limit }}</bdi></div>
+  {% endif %}
+</section>
+
+<footer>{% if show_rounding %}<p>{{ labels.rounding }}</p>{% endif %}<p>{{ labels.build }} <bdi dir="ltr">{{ build }}</bdi></p></footer>
+</body>
+</html>

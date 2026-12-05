@@ -149,7 +149,9 @@ def test_seed_sim_order_substitute_summary_and_confirmation(seeded_db, monkeypat
         summary = send(interactive_id=yes["id"])[-1]
         assert summary["buttons"][0]["title"] == "Confirm Rs 1,450"
         assert "Rs 1,450" in summary["text"] and "Rs 2,650" in summary["text"]
-        confirmed = send(interactive_id=summary["buttons"][0]["id"])[-1]
+        done = send(interactive_id=summary["buttons"][0]["id"])
+        confirmed = next(reply for reply in done if "confirmed" in reply["text"])
+        assert next(reply for reply in done if "attachment" in reply)["attachment"]["filename"].endswith("-v1-en.pdf")
         assert "confirmed" in confirmed["text"] and "Rs 1,450" in confirmed["text"]
 
     with Session(seeded_db) as db:

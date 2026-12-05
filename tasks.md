@@ -248,7 +248,7 @@ Status legend: `[ ]` todo · `[~]` in progress (put your name) · `[x]` done (pu
 - **Refs:** FR-1.3, RB-1 (6 marks).
 
 ### A8 · PDF invoices EN/UR + v2 highlighting (M2, 11:35–12:00)
-- [ ] **Files:** `backend/app/outputs/{invoice.py,templates/invoice.html,api.py}`, `static/fonts/*` (Noto Nastaliq Urdu, Noto Naskh Arabic, OFL.txt), `tests/test_outputs_invoice.py`.
+- [x] **Files:** `backend/app/outputs/{invoice.py,templates/invoice.html,api.py}`, `static/fonts/*` (Noto Nastaliq Urdu, Noto Naskh Arabic, OFL.txt), `tests/test_outputs_invoice.py`.
 - **Do:**
   - Jinja2 template with `lang`/`dir` (arch §14.1); Playwright Chromium warm browser in lifespan; `document.fonts.ready`.
   - v2 diff styling (removed red strike, added green, changed yellow, total delta); fpdf2 fallback.

@@ -16,3 +16,6 @@ frontend/dist/
 .pytest_cache/
 playwright-report/
 baileys/auth_info/
+
+# Export and invoice source package
+!backend/app/outputs/
