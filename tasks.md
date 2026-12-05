@@ -129,7 +129,7 @@ Status legend: `[ ]` todo · `[~]` in progress (put your name) · `[x]` done (pu
 - **Refs:** FR-6.x, RB-4 (20 marks, tie-break #1).
 
 ### U8 · Edits, versions, packed blocking, Undo (M2, 11:40–12:00)
-- [ ] **Files:** `backend/app/domain/{versions,engine,fsm,stock,ledger}.py`, `tests/test_domain_edits.py`.
+- [x] **Files:** `backend/app/domain/{versions,engine,fsm,stock,ledger}.py`, `tests/test_domain_edits.py`.
 - **Do:**
   - Edit ops (remove, set_quantity, add, replace, change_delivery) for draft (in place) and confirmed (v+1).
   - Per-SKU diff; re-price changed lines only (bulk re-check); stock delta moves; ledger reversal + repost; `v2_diff` plan with Theek hai/Undo (D-013); Undo → v3.
@@ -404,6 +404,7 @@ Registry notes (U6, Ubaid; all extra facts are optional for templates):
 - `price_info.item` also carries `unit` (sale unit for "Rs X/unit").
 - `confirm_summary.lines[]` also carries `name_ur` and `match_method`; `delivery` may be null.
 - Option ids are always `q{pending_question_id}:{key}`; send them back unchanged as `interactive_id`.
+- `v2_diff` (U8) also carries `delivery_before` / `delivery_after` (ISO dates or null) and `undo` (true when this version undid an edit; then it has no buttons). `changed[]` rows have `name, qty_display, qty_before, line_total, line_total_before`; `removed/added/unchanged[]` rows have `name, qty_display, line_total`. The same diff is stored in `order_versions.diff_json` for the highlighted invoice.
 
 ---
 

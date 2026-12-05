@@ -15,18 +15,24 @@ from backend.app.domain import risk
 from backend.app.domain.confirm import is_pure_confirmation, is_pure_no
 from backend.app.domain.contracts import DomainEvent, DomainResult, Option, ReplyPlan, TurnContext
 from backend.app.domain.credit import check_credit, is_new_number
-from backend.app.domain.fsm import PRE_CONFIRM, get_convo, transition_convo, transition_order
+from backend.app.domain.fsm import LOCKED, PRE_CONFIRM, get_convo, transition_convo, transition_order
 from backend.app.domain.ids import next_order_id
-from backend.app.domain.ledger import balance_paisa, post_sale
-from backend.app.domain.matching import AUTO, DID_YOU_MEAN, SILENT, UNKNOWN, Candidate, match_item
+from backend.app.domain.ledger import balance_paisa, post_sale, repost_edit, reverse_sale
+from backend.app.domain.matching import AUTO, DID_YOU_MEAN, SILENT, UNKNOWN, Candidate, _fuzzy, match_item
 from backend.app.domain.memory import HistoryLine, past_orders, repeat_last, repeat_usual
+from backend.app.domain.normalizer import normalize, phonetic_key
 from backend.app.domain.pricing import current_price_paisa, find_substitutes, price_line, substitute_diff
-from backend.app.domain.stock import available_base, confirm_moves, missing_for, stock_status
+from backend.app.domain.stock import (
+    available_base, cancel_moves, confirm_moves, edit_moves, edit_shortfall, missing_for, stock_status,
+)
 from backend.app.domain.units import (
     QTY_MISSING, QTY_NOT_WHOLE, UNIT_AMBIGUOUS, UNIT_CONFLICT, UNIT_MISSING, convert, line_quantity,
 )
-from backend.app.domain.versions import clear_draft, lines_of, next_line_no, reprice_draft, snapshot
-from backend.app.models import Customer, Decision, Order, OrderLine, PendingQuestion, Product
+from backend.app.domain.versions import (
+    clear_draft, diff_facts, line_dicts, lines_of, next_line_no, parse_delivery, reprice_draft, reprice_line,
+    snapshot, write_version,
+)
+from backend.app.models import Customer, Decision, Order, OrderLine, OrderVersion, PendingQuestion, Product
 from backend.app.models.common import utcnow
 
 OWNER_INTENTS = {"complaint": "COMPLAINT", "price_dispute": "PRICE_DISPUTE", "general_question": "GENERAL_QUESTION",
@@ -50,6 +56,10 @@ def _line_dict(line: Any) -> dict:
     return {k: getattr(line, k, None) for k in
             ("raw_span", "item", "quantity", "quantity_text", "unit", "unit_text", "brand", "is_history_ref",
              "confidence")}
+
+
+def _edit_dict(edit: Any) -> dict:
+    return {k: getattr(edit, k, None) for k in ("op", "target", "quantity", "quantity_text", "unit", "delivery_when")}
 
 
 class Turn:
@@ -170,11 +180,22 @@ class Turn:
         # A clean answer to the question on screen is never "frustration", however fast it came.
         if q and not lines and not edits and not risk.caps_angry(text) and self.answer_text(q, answer, text):
             return
-        if risk.negative_sentiment(text, burst, q is not None):
+        waiting = q is not None and q.kind != "v2_ack"  # v2 needs no reply, so it is not a pending question
+        if risk.negative_sentiment(text, burst, waiting):
             self.route_owner(["NEGATIVE_SENTIMENT"], "sentiment", self.open_order())
             return
         if q and not lines and not edits and self.answer_text(q, answer, text):
             return
+        if q is not None and q.kind == "v2_ack":
+            Q.close(self.s, q, "superseded")  # no reply needed: v2 stands (D-013)
+            q = None
+
+        if q is not None and q.kind == "what_change" and (lines or edits):
+            target = self.s.get(Order, q.order_id) if q.order_id else None
+            if target is not None and target.status not in PRE_CONFIRM:
+                Q.close(self.s, q)
+                self.edit_after_confirm(target, [_edit_dict(e) for e in edits] + self.lines_as_edits(target, lines))
+                return
 
         if intent in OWNER_INTENTS:
             self.owner_intent(intent, lines)
@@ -199,6 +220,9 @@ class Turn:
             return
         if intent == "cancel_order":
             self.cancel_open()
+            return
+        if edits or (intent == "edit_order" and lines and self.open_order() is None):
+            self.run_edits([_edit_dict(e) for e in edits], lines)
             return
         if lines and (intent in ORDER_INTENTS or q is not None):
             line_dicts = [_line_dict(line) for line in lines]
@@ -526,6 +550,15 @@ class Turn:
         if k == "confirm":
             {"confirm": self.confirm, "edit": self.ask_what_change, "cancel": self.cancel_order}[key](order)
             return
+        if k == "v2_ack":
+            if key == "undo":
+                self.undo(order, ctx["from_version"])
+            return
+        if k == "edit_stock":
+            if key == "take":
+                self.commit_edit(order, ctx["lines"], parse_delivery(ctx.get("delivery"), self.ctx.now)
+                                 if ctx.get("delivery") else order.delivery_date, ctx.get("reason", "customer_edit"))
+            return
         if k == "duplicate":
             if ctx.get("target_open"):
                 self.advance(order)  # never double a draft's lines: carry on with the one order
@@ -682,14 +715,30 @@ class Turn:
 
     def cancel_open(self) -> None:
         order = self.open_order()
-        if order is None:
-            self.say("sorry_retry")  # cancelling a confirmed order is U8
+        if order is not None:
+            self.touched.add(order.id)
+            self.cancel_order(order)
             return
-        self.touched.add(order.id)
-        self.cancel_order(order)
+        order = self.live_order()
+        if order is None:
+            self.say("sorry_retry")
+            return
+        if order.status in LOCKED:
+            self.blocked(order, [{"op": "cancel"}])
+            return
+        # Confirmed, not packed: reverse stock and ledger (arch §5.2).
+        lines = lines_of(self.s, order.id, order.current_version)
+        total = sum(ln.line_total_paisa for ln in lines)
+        cancel_moves(self.s, order.id, order.current_version, [(ln.sku, ln.qty_base) for ln in lines])
+        reverse_sale(self.s, order.customer_id, order.id, order.current_version, total, order.payment_mode or "credit")
+        Q.supersede(self.s, self.ctx.customer_id, ("v2_ack",))
+        self.set_status(order, "cancelled")
+        self.say("cancelled", {"order_id": order.id})
+        self.events.append(DomainEvent("stock_changed", {"skus": sorted({ln.sku for ln in lines})}))
 
     def route_owner(self, flags: list[str], reason: str, order: Order | None, linked_order_id: str | None = None,
-                    proposed: dict | None = None, items: list[str] | None = None) -> None:
+                    proposed: dict | None = None, items: list[str] | None = None,
+                    reply: tuple[str, dict] | None = None) -> None:
         """Owner-routed flags (arch §10): one decision row carrying every flag + a holding reply, no promises.
 
         Pausing flags hold the open order for the owner; others (complaint, dispute, question) leave it running
@@ -711,7 +760,10 @@ class Turn:
         self.flags += flags
         self.events.append(DomainEvent("decision_created", {"decision_id": d.id, "kind": flags[0], "flags": flags}))
         self.span("escalation_check", {"flags": flags}, {"decision_id": d.id, "pause": pause}, flags)
-        self.say("holding_owner", {"reason": reason})
+        if reply:
+            self.say(*reply)
+        else:
+            self.say("holding_owner", {"reason": reason})
         if pause:
             if order is not None and order.status in PRE_CONFIRM:
                 Q.supersede(self.s, self.ctx.customer_id)
@@ -793,6 +845,250 @@ class Turn:
                 return None
             pairs.append((m.sku, qr.qty_base))
         return pairs or None
+
+    # ---------- edits (U8) ----------
+
+    def live_order(self) -> Order | None:
+        """Most recent real order past confirmation (the one "remove the eggs" talks about)."""
+        return self.s.exec(select(Order).where(
+            Order.customer_id == self.ctx.customer_id, Order.channel != "import",
+            Order.status.in_(("confirmed", *LOCKED))).order_by(Order.created_at.desc())).first()
+
+    def target_sku(self, skus: list[str], target: str | None) -> str | None:
+        """Which line of this order "the eggs" / "rice" means: best name/alias match among the order's SKUs."""
+        if not target:
+            return None
+        t = normalize(target)
+        best, best_score = None, 0.0
+        for sku in skus:
+            p = self.product(sku)
+            names = [p.name_en, *(p.aliases or [])] + ([p.name_ur] if p.name_ur else [])
+            score = max(_fuzzy(t, normalize(n)) for n in names)
+            if set(phonetic_key(t).split()) & {k for n in names for k in phonetic_key(n).split()}:
+                score = max(score, 90.0)
+            if score > best_score:
+                best, best_score = sku, score
+        return best if best_score >= 70 else None
+
+    def lines_as_edits(self, order: Order, lines: list) -> list[dict]:
+        """Extracted lines sent as an edit ("rice 5 kg"): set the quantity of a line the order has, else add."""
+        skus = [ln.sku for ln in lines_of(self.s, order.id, order.current_version)]
+        out = []
+        for line in lines:
+            ld = _line_dict(line)
+            op = "set_quantity" if self.target_sku(skus, ld.get("item")) else "add"
+            out.append({"op": op, "target": ld.get("item"), "quantity": ld.get("quantity"),
+                        "quantity_text": ld.get("quantity_text"), "unit": ld.get("unit_text") or ld.get("unit"),
+                        "line": ld})
+        return out
+
+    def run_edits(self, edits: list[dict], lines: list) -> None:
+        draft = self.open_order()
+        if draft is not None:
+            self.edit_draft(draft, edits, lines)
+            return
+        order = self.live_order()
+        if order is None:
+            self.say("ask_what_change", {"order_id": None, "no_order": True})
+            return
+        self.edit_after_confirm(order, edits + self.lines_as_edits(order, lines))
+
+    def edit_draft(self, draft: Order, edits: list[dict], lines: list) -> None:
+        """Before confirmation the draft (v0) is edited in place; no version bump (arch §5.2)."""
+        Q.supersede(self.s, self.ctx.customer_id, ("confirm", "what_change"))
+        self.touched.add(draft.id)
+        for e in edits:
+            skus = [ln.sku for ln in lines_of(self.s, draft.id, 0)]
+            sku = self.target_sku(skus, e.get("target"))
+            if e["op"] == "change_delivery":
+                when = parse_delivery(e.get("delivery_when"), self.ctx.now)
+                if when:
+                    draft.delivery_date = when
+                    self.s.add(draft)
+                continue
+            if e["op"] in ("remove", "set_quantity", "replace") and sku:
+                for ln in lines_of(self.s, draft.id, 0):
+                    if ln.sku == sku:
+                        self.s.delete(ln)
+                self.s.flush()
+            if e["op"] in ("set_quantity", "add", "replace"):
+                item = e.get("target") if e["op"] != "set_quantity" or not sku else self.product(sku).name_en
+                self.add_line(draft, {"raw_span": e.get("target"), "item": item, "quantity": e.get("quantity"),
+                                      "quantity_text": e.get("quantity_text"), "unit": e.get("unit"),
+                                      "unit_text": None, "brand": None, "is_history_ref": False,
+                                      "confidence": 1.0})
+        self.replace_existing = True
+        for line in lines:
+            self.add_line(draft, _line_dict(line))
+        self.advance(draft)
+
+    def edit_after_confirm(self, order: Order, edits: list[dict]) -> None:
+        """FR-5.x: blocked once packed; else v+1 with only the affected lines re-priced, stock and ledger deltas."""
+        self.touched.add(order.id)
+        if order.status in LOCKED:
+            self.blocked(order, edits)
+            return
+        old = line_dicts(lines_of(self.s, order.id, order.current_version))
+        new = {ln["sku"]: dict(ln) for ln in old}
+        delivery = order.delivery_date
+        reason = "customer_edit"
+        unresolved = []
+        for e in edits:
+            op = e.get("op")
+            if op == "change_delivery":
+                when = parse_delivery(e.get("delivery_when"), self.ctx.now)
+                if when is None:
+                    unresolved.append(e)
+                else:
+                    delivery = when
+                    reason = "delivery_change" if len(edits) == 1 else reason
+                continue
+            sku = self.target_sku(list(new), e.get("target"))
+            if op == "remove":
+                if sku is None:
+                    unresolved.append(e)
+                else:
+                    del new[sku]
+                continue
+            if op == "set_quantity" and sku is not None:
+                qr = line_quantity(e.get("quantity_text"), None, e.get("unit"), e.get("quantity"), self.product(sku))
+                if qr.qty_base is None or qr.flags:
+                    unresolved.append(e)
+                    continue
+                new[sku] = reprice_line(self.s, {**new[sku], "qty_base": qr.qty_base, "display_qty": qr.display_qty,
+                                                 "display_unit": qr.unit_label or self.product(sku).sale_unit})
+                continue
+            # add / replace (or a quantity for an item the order does not have): resolve the item like a new line
+            line = e.get("line") or {"item": e.get("target"), "raw_span": e.get("target")}
+            m = match_item(self.s, line.get("item") or "", self.ctx.customer_id, line.get("brand"))
+            if m.decision not in (AUTO, SILENT):
+                unresolved.append(e)
+                continue
+            product = self.product(m.sku)
+            qr = line_quantity(e.get("quantity_text"), None, e.get("unit"), e.get("quantity"), product)
+            if qr.qty_base is None or qr.flags:
+                unresolved.append(e)
+                continue
+            if op == "replace":  # swap the line of the same group ("X ki jagah Y")
+                for other in list(new):
+                    if other != m.sku and self.product(other).group_key == product.group_key:
+                        del new[other]
+            display = (qr.display_qty, qr.unit_label or product.sale_unit)
+            qty = qr.qty_base
+            if m.sku in new and op == "add":  # "aur 2 kg chawal" on top of what the order has
+                qty += new[m.sku]["qty_base"]
+                display = tuple(self.qty_display(qty, product).split(" ", 1))
+            new[m.sku] = reprice_line(self.s, {
+                "sku": m.sku, "qty_base": qty, "display_qty": display[0], "display_unit": display[1],
+                "unit_price_paisa": 0, "pricing_rule": "base", "line_total_paisa": 0,
+                "source_text": line.get("raw_span"), "match_method": m.method or "alias", "match_score": m.score,
+                "substituted_from_sku": None})
+        if unresolved:
+            self.ask_change_for(order)
+            return
+        new_lines = list(new.values())
+        if not new_lines:
+            self.cancel_open()  # every line removed = cancel
+            return
+        self.commit_edit(order, new_lines, delivery, reason)
+
+    def ask_change_for(self, order: Order) -> None:
+        """One open question about a confirmed order; it never moves the order's status."""
+        q = Q.enqueue(self.s, self.ctx.customer_id, order.id,
+                      Q.Issue("what_change", "ask_what_change", {"order_id": order.id}, [], affects_price=False))
+        Q.mark_asked(self.s, q)
+        self.replies.append(self.plan_for(q))
+
+    def commit_edit(self, order: Order, new_lines: list[dict], delivery, reason: str,
+                    undo_of: int | None = None) -> None:
+        old_v = order.current_version
+        old = line_dicts(lines_of(self.s, order.id, old_v))
+        old_pairs = [(ln["sku"], ln["qty_base"]) for ln in old]
+        new_pairs = [(ln["sku"], ln["qty_base"]) for ln in new_lines]
+        short = edit_shortfall(self.s, old_pairs, new_pairs)
+        if short:  # can't cover the increase: offer what is left, order unchanged until they answer
+            sku, missing = next(iter(short.items()))
+            product = self.product(sku)
+            had = sum(q for s_, q in old_pairs if s_ == sku)
+            cap = had + available_base(self.s, sku)
+            capped = [reprice_line(self.s, {**ln, "qty_base": cap, "display_qty": self.qty_display(cap, product)
+                                            .split(" ", 1)[0], "display_unit": product.sale_unit})
+                      if ln["sku"] == sku else ln for ln in new_lines]
+            self.flags.append("EXCEEDS_STOCK")
+            q = Q.enqueue(self.s, self.ctx.customer_id, order.id, Q.Issue(
+                "edit_stock", "ask_exceeds_stock",
+                {"item_name": product.name_en, "available": {"qty_display": self.qty_display(cap, product)}},
+                [Q.Opt("take", _short(f"{self.qty_display(cap, product)} le lein", BUTTON_TITLE)),
+                 Q.Opt("cancel", "Rehne dein")],
+                {"lines": capped, "delivery": delivery.isoformat() if delivery else None, "reason": reason}))
+            Q.mark_asked(self.s, q)
+            self.replies.append(self.plan_for(q))
+            return
+        old_total = sum(ln["line_total_paisa"] for ln in old)
+        new_total = sum(ln["line_total_paisa"] for ln in new_lines)
+        mode = order.payment_mode or "credit"
+        credit = check_credit(self.s, self.customer, new_total, mode, old_total_paisa=old_total)
+        if not credit.ok:
+            self.route_owner(["CREDIT_LIMIT_EXCEEDED"], "credit", order,
+                             proposed={"action": "apply_edit", "lines": new_lines, "total": new_total})
+            return
+        diff = diff_facts(self.s, old, new_lines)
+        diff.update({"from_version": old_v, "delivery_before": order.delivery_date.isoformat()
+                     if order.delivery_date else None, "delivery_after": delivery.isoformat() if delivery else None,
+                     "undo_of": undo_of})
+        v = old_v + 1
+        write_version(self.s, order.id, v, new_lines, reason, "customer", delivery, diff)
+        moved = edit_moves(self.s, order.id, v, old_pairs, new_pairs)
+        repost_edit(self.s, order.customer_id, order.id, old_v, old_total, v, new_total, mode)
+        order.current_version = v
+        order.delivery_date = delivery
+        self.set_status(order, "confirmed")
+        self.s.flush()
+        balance = balance_paisa(self.s, order.customer_id)
+        self.span("version_diff", {"order_id": order.id, "from": old_v, "to": v},
+                  {"total_before": old_total, "total_after": new_total, "moved": moved})
+        Q.supersede(self.s, self.ctx.customer_id, ("v2_ack", "what_change", "edit_stock"))
+        facts = {"order_id": order.id, "version": v, **{k: diff[k] for k in ("changed", "removed", "added",
+                                                                              "unchanged")},
+                 "total_before": old_total, "total_after": new_total, "delta": new_total - old_total,
+                 "balance_after": balance, "limit": self.customer.credit_limit_paisa,
+                 "delivery_before": diff["delivery_before"], "delivery_after": diff["delivery_after"],
+                 "undo": undo_of is not None}
+        if undo_of is None:
+            q = Q.enqueue(self.s, self.ctx.customer_id, order.id, Q.Issue(
+                "v2_ack", "v2_diff", facts, [Q.Opt("ok", "Theek hai"), Q.Opt("undo", "Undo")],
+                {"from_version": old_v}, affects_price=False))
+            Q.mark_asked(self.s, q)
+            plan = self.plan_for(q)
+            plan.attach_invoice = (order.id, v)
+            self.replies.append(plan)
+        else:
+            self.say("v2_diff", facts, attach=(order.id, v))
+        if moved:
+            self.events.append(DomainEvent("stock_changed", {"skus": sorted(moved)}))
+
+    def undo(self, order: Order, from_version: int) -> None:
+        """D-013: Undo writes a new version equal to the one before the edit (versions stay immutable)."""
+        if order.status in LOCKED:
+            self.blocked(order, [{"op": "undo", "to_version": from_version}])
+            return
+        back = line_dicts(lines_of(self.s, order.id, from_version))
+        prev = self.s.get(OrderVersion, (order.id, from_version))
+        self.commit_edit(order, back, prev.delivery_date if prev else order.delivery_date, "customer_edit",
+                         undo_of=order.current_version)
+
+    def blocked(self, order: Order, edits: list[dict]) -> None:
+        """D-014 / FR-5.4: packed or later -> order unchanged, owner decides, customer told."""
+        self.flags.append("EDIT_AFTER_PACKED")
+        requested = "; ".join(
+            " ".join(str(e[k]) for k in ("op", "target", "quantity_text", "unit", "delivery_when") if e.get(k))
+            for e in edits) or "change"
+        delivery = next((parse_delivery(e.get("delivery_when"), self.ctx.now) for e in edits
+                         if e.get("op") == "change_delivery"), None)
+        proposed = {"action": "apply_edit", "edits": [{k: v for k, v in e.items() if k != "line"} for e in edits],
+                    "delivery_date": delivery.isoformat() if delivery else None, "status": order.status}
+        self.route_owner(["EDIT_AFTER_PACKED"], "edit_after_packed", order, proposed=proposed,
+                         reply=("edit_blocked_packed", {"order_id": order.id, "requested_change": requested}))
 
     def price_info(self, line: Any) -> None:
         ld = _line_dict(line)
