@@ -200,3 +200,12 @@ Status values: **Accepted** (follow it) · **Open** (needs a team answer; use th
 - Decision: `TurnContext` gains an optional `raw_text: str | None = None` (the customer's text, or the voice/photo transcript). The orchestrator fills it. Domain code only reads it; it never goes to an LLM from `domain/`.
 - Alternatives: rely on the LLM's `answer_to_pending.kind == "yes"` only (rejected: "yes, but…" would confirm the wrong basket).
 - Consequences: Adeel's orchestrator sets `raw_text` when building `TurnContext`. Without it, a text "haan" still confirms only when the extraction has no lines and no edits.
+
+## D-032 Live provider smoke test
+- Status: Accepted
+- Date / by: 2026-12-05, Adeel
+- Verified with Groq 1.7.0 and google-genai 3.7.0 using synthetic practice text, audio and a list image.
+- Groq: `openai/gpt-oss-20b` and `openai/gpt-oss-120b` returned strict `Extraction` JSON through Chat Completions. Usage came from `prompt_tokens`, `completion_tokens`, `total_tokens` and optional `completion_tokens_details.reasoning_tokens`.
+- Groq Whisper: `whisper-large-v3` accepted the Ogg/Opus fixture and returned duration. The transcription response did not report tokens.
+- Gemini: `gemini-3.5-flash-lite` returned structured results for Ogg/Opus and JPEG using `response_json_schema` and `response_mime_type="application/json"`. Usage came from `usage_metadata.prompt_token_count`, `candidates_token_count` and `total_token_count`. The `gemini-3.8-flash` audio call timed out on this run, and the Flash-Lite fallback completed it.
+- Remaining live check: repeat with a team-recorded WhatsApp note and a photo of an actual handwritten list.
