@@ -31,7 +31,8 @@ class Settings(BaseSettings):
     config_dir: Path = Path("config")
 
     # Channels
-    channels: str = "meta,sim"
+    channels: str = "meta,sim,baileys"
+    baileys_bridge_url: str = "http://127.0.0.1:3001"
     verify_signatures: bool = True
     outbound_min_interval_ms: int = 1000
     interactive_messages: bool = True

@@ -1,0 +1,59 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+  --bg: #f3f3f1;
+  --panel: #ffffff;
+  --ink: #17191d;
+  --muted: #626773;
+  --line: #e8e8ea;
+  --chip: #eeedf1;
+  --accent: #465439;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--bg);
+    background-image:
+      radial-gradient(ellipse at 90% 0%, rgba(170, 160, 187, 0.16), transparent 55%),
+      radial-gradient(circle at 12% 18%, rgba(184, 208, 196, 0.28), transparent 45%);
+    background-attachment: fixed;
+    color: var(--ink);
+    font-family: "Helvetica Neue", "Segoe UI Variable", "Segoe UI", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+@keyframes splitReveal {
+  0% {
+    opacity: 0;
+    transform: translateY(110%);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0%);
+  }
+}
+
+.split-word {
+  display: inline-block;
+  animation: splitReveal 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

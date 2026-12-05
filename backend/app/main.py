@@ -18,6 +18,7 @@ log = logging.getLogger(__name__)
 ROUTER_MODULES = [
     "backend.app.channels.meta",
     "backend.app.channels.twilio",
+    "backend.app.channels.baileys",
     "backend.app.channels.sim",
     "backend.app.owner.auth",
     "backend.app.owner.api",

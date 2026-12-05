@@ -43,10 +43,16 @@ async def send(msg: OutgoingMessage) -> SendResult:
         from backend.app.channels.sim import send_sim
 
         return await send_sim(msg)
-    if channel != "meta":
-        return SendResult(False, None, "CHANNEL_UNAVAILABLE")
+    if channel == "baileys":
+        from backend.app.channels.baileys import send_baileys
 
-    from backend.app.channels.meta import send_text
+        sender = send_baileys
+    elif channel == "meta":
+        from backend.app.channels.meta import send_text
+
+        sender = send_text
+    else:
+        return SendResult(False, None, "CHANNEL_UNAVAILABLE")
 
     key = (channel, msg.to_e164)
     pacing = _pacing.setdefault(key, _RecipientPacing())
@@ -57,7 +63,7 @@ async def send(msg: OutgoingMessage) -> SendResult:
             if wait > 0:
                 await asyncio.sleep(wait)
             pacing.next_send = monotonic() + max(settings.outbound_min_interval_ms, 0) / 1000
-            return await send_text(msg)
+            return await sender(msg)
     finally:
         pacing.callers -= 1
         if pacing.callers == 0:

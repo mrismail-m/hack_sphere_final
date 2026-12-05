@@ -15,3 +15,4 @@ node_modules/
 frontend/dist/
 .pytest_cache/
 playwright-report/
+baileys/auth_info/

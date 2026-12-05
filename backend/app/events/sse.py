@@ -1,51 +1,81 @@
-"""In-process owner event stream. The REST API remains the source of truth."""
-
+"""In-process SSE broadcaster for live dashboard updates."""
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
 import json
-from time import time
-from typing import Annotated
+from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 
 from backend.app.domain.contracts import DomainEvent
-from backend.app.owner.auth import OwnerSession, require_owner
 
 router = APIRouter()
-_listeners: set[asyncio.Queue[DomainEvent]] = set()
+
+_subscribers: set[tuple[asyncio.AbstractEventLoop, asyncio.Queue[str]]] = set()
+
+
+def _format_sse(event_type: str, payload: dict[str, Any]) -> str:
+    data = json.dumps(payload, default=str)
+    return f"event: {event_type}\ndata: {data}\n\n"
 
 
 def publish(event: DomainEvent) -> None:
-    for listener in tuple(_listeners):
-        if listener.full():
-            listener.get_nowait()
-        listener.put_nowait(event)
+    """Broadcast a DomainEvent to all connected SSE clients without blocking."""
+    frame = _format_sse(event.type, event.payload)
+    for loop, queue in list(_subscribers):
+        if loop.is_closed():
+            _subscribers.discard((loop, queue))
+            continue
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if running is loop:
+            _enqueue(queue, frame)
+        else:
+            loop.call_soon_threadsafe(_enqueue, queue, frame)
 
 
-async def subscribe(expires_at: int) -> AsyncIterator[str]:
-    queue: asyncio.Queue[DomainEvent] = asyncio.Queue(maxsize=32)
-    _listeners.add(queue)
+def _enqueue(queue: asyncio.Queue[str], frame: str) -> None:
+    if queue.full():
+        try:
+            queue.get_nowait()
+        except asyncio.QueueEmpty:
+            pass
     try:
-        yield ": connected\n\n"
-        while (remaining := expires_at - time()) > 0:
-            try:
-                event = await asyncio.wait_for(queue.get(), timeout=min(15, remaining))
-            except TimeoutError:
-                if expires_at > time():
-                    yield ": keep-alive\n\n"
-                continue
-            # Subscribers refetch the board, so no private fields need to be streamed.
-            yield "event: shop_update\ndata: " + json.dumps({"type": event.type}) + "\n\n"
-    finally:
-        _listeners.discard(queue)
+        queue.put_nowait(frame)
+    except asyncio.QueueFull:
+        pass
 
 
 @router.get("/api/events")
-async def events(owner: Annotated[OwnerSession, Depends(require_owner)]) -> StreamingResponse:
-    return StreamingResponse(subscribe(owner.expires_at), media_type="text/event-stream", headers={
-        "Cache-Control": "no-store",
-        "X-Accel-Buffering": "no",
-    })
+async def stream_events(request: Request) -> StreamingResponse:
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue[str] = asyncio.Queue(maxsize=256)
+    sub = (loop, queue)
+    _subscribers.add(sub)
+
+    async def _generate():
+        try:
+            yield ": connected\n\n"
+            while True:
+                if await request.is_disconnected():
+                    break
+                try:
+                    frame = await asyncio.wait_for(queue.get(), timeout=15.0)
+                    yield frame
+                except TimeoutError:
+                    yield ": ping\n\n"
+        finally:
+            _subscribers.discard(sub)
+
+    return StreamingResponse(
+        _generate(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )

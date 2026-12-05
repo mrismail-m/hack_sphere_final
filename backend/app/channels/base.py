@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal
 
-Channel = Literal["meta", "twilio", "sim"]
+Channel = Literal["meta", "twilio", "sim", "baileys"]
 
 
 @dataclass
