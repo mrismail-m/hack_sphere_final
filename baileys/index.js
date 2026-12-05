@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import express from "express";
 import pino from "pino";
 import QRCode from "qrcode";
@@ -17,9 +18,23 @@ app.use(express.json({ limit: "15mb" }));
 let sock = null;
 let connected = false;
 let latestQr = null;
+const JID_MAP_PATH = "./jid_map.json";
+const jidByE164 = new Map(
+  fs.existsSync(JID_MAP_PATH)
+    ? Object.entries(JSON.parse(fs.readFileSync(JID_MAP_PATH, "utf8")))
+    : [],
+);
+
+function saveJid(e164, jid) {
+  jidByE164.set(e164, jid);
+  fs.writeFileSync(JID_MAP_PATH, JSON.stringify(Object.fromEntries(jidByE164)));
+}
 
 function toJid(e164) {
+  if (jidByE164.has(e164)) return jidByE164.get(e164);
   const digits = String(e164).replace(/[^0-9]/g, "");
+  // WhatsApp @lid identifiers are typically 14-15+ digits and not valid E.164 phone numbers
+  if (digits.length >= 14 && !digits.startsWith("92")) return `${digits}@lid`;
   return `${digits}@s.whatsapp.net`;
 }
 
@@ -67,8 +82,14 @@ async function startSocket() {
       const remoteJid = msg.key.remoteJid || "";
       if (remoteJid.endsWith("@g.us") || remoteJid === "status@broadcast") continue;
 
-      const senderE164 = jidToE164(remoteJid);
+      const phoneJid =
+        remoteJid.endsWith("@lid") && msg.key.remoteJidAlt
+          ? msg.key.remoteJidAlt
+          : remoteJid;
+      const senderE164 = jidToE164(phoneJid);
       if (!senderE164) continue;
+      saveJid(senderE164, remoteJid);
+      console.log(`Inbound from ${senderE164} (jid=${remoteJid})`);
 
       const m = msg.message;
       let msgType = "text";
@@ -144,6 +165,7 @@ app.post("/send", async (req, res) => {
   const { to_e164, text, document_base64, filename, caption } = req.body || {};
   if (!to_e164) return res.status(400).json({ error: "Missing to_e164" });
   const jid = toJid(to_e164);
+  console.log(`Outbound to ${to_e164} (jid=${jid}): ${String(text || "").slice(0, 60)}`);
 
   try {
     let sent;

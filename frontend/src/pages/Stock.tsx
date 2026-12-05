@@ -103,7 +103,8 @@ export function Stock({ lastEvent }: StockProps) {
                     <td className="px-4 py-2.5 font-mono text-[11px] text-[#626773]">{item.sku}</td>
                     <td className="px-4 py-2.5 font-medium text-[#17191d]">{item.name}</td>
                     <td className="px-4 py-2.5 text-right tabular-nums">
-                      {item.stock_qty} {item.unit || ''}
+                      {item.available_display ||
+                        `${item.stock_qty ?? item.available_base ?? 0} ${item.sale_unit || item.unit || ''}`}
                     </td>
                     <td className="px-4 py-2.5 text-right tabular-nums text-[#626773]">
                       {item.price_paisa !== undefined ? formatPaisa(item.price_paisa) : '-'}

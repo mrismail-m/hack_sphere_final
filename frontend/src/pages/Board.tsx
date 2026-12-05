@@ -7,8 +7,8 @@ import { type AppRoute } from '@/components/AppShell';
 type ColKey = keyof BoardColumns;
 
 const COLUMNS: Array<{ key: ColKey; label: string; dot: string; defaultStatus: string }> = [
-  { key: 'new', label: 'New', dot: 'bg-[#82a798]', defaultStatus: 'confirmed' },
   { key: 'needs_clarification', label: 'Clarify', dot: 'bg-amber-400', defaultStatus: 'needs_clarification' },
+  { key: 'new', label: 'New', dot: 'bg-[#82a798]', defaultStatus: 'confirmed' },
   { key: 'packed', label: 'Packed', dot: 'bg-sky-400', defaultStatus: 'packed' },
   { key: 'delivered', label: 'Delivered', dot: 'bg-emerald-400', defaultStatus: 'delivered' },
 ];
@@ -51,7 +51,9 @@ export function Board({ onNavigate, lastEvent }: BoardProps) {
         setSalesPaisa(summaryRes.sales_paisa || 0);
       }
       if (stockRes?.items?.length) {
-        const out = stockRes.items.filter((i) => i.status === 'OUT' || i.stock_qty <= 0);
+        const out = stockRes.items.filter(
+          (i) => i.status === 'OUT' || (i.available_base ?? i.stock_qty ?? 1) <= 0,
+        );
         setOutOfStockLabel(out.length ? out[0].name : 'All stocked');
       }
       setError(null);
@@ -229,25 +231,19 @@ export function Board({ onNavigate, lastEvent }: BoardProps) {
                         <span className="font-mono text-[11px] font-semibold text-[#17191d]">
                           {card.order_id}
                         </span>
-                        <span
-                          className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                            card.needs_decision
-                              ? 'bg-[#f3e9d8] text-[#826338]'
-                              : 'bg-[#eeedf1] text-[#626773]'
-                          }`}
-                        >
-                          {card.badge}
-                        </span>
                       </div>
 
                       <p className="mt-1.5 truncate text-xs font-semibold text-[#17191d]">
                         {card.customer_name || card.phone_masked || card.customer_id}
                       </p>
 
-                      <div className="mt-1 flex items-center justify-between text-[11px] text-[#626773]">
-                        <span>
-                          v{card.version} · {card.channel}
-                        </span>
+                      {card.items_summary && (
+                        <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-[#626773]">
+                          {card.items_summary}
+                        </p>
+                      )}
+
+                      <div className="mt-1.5 flex items-center justify-end text-[11px] text-[#626773]">
                         <span className="font-semibold tabular-nums text-[#17191d]">
                           {formatPaisa(card.total_paisa)}
                         </span>

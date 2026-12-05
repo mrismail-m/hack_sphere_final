@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
+from sqlalchemy import func
 from sqlmodel import Session, select
 
 from backend.app.config import get_settings
@@ -18,7 +19,20 @@ from backend.app.domain.contracts import DomainEvent
 from backend.app.events.sse import publish
 from backend.app.importer.loader import import_file, reset_demo
 from backend.app.main import git_dirty, git_sha
-from backend.app.models import Span, Trace
+from backend.app.models import (
+    Customer,
+    Decision,
+    LedgerEntry,
+    Message,
+    Order,
+    OrderLine,
+    OrderVersion,
+    Price,
+    Product,
+    Span,
+    StockMove,
+    Trace,
+)
 
 router = APIRouter(prefix="/api/owner", tags=["owner"])
 
@@ -56,7 +70,28 @@ def _publish_result(result: Any) -> None:
 
 @router.get("/board")
 async def get_board() -> dict[str, Any]:
-    return {"columns": queries.get_board()}
+    columns = queries.get_board()
+    all_cards = [card for cards in columns.values() for card in cards]
+    if all_cards:
+        with Session(get_engine()) as s:
+            products = {p.sku: p.name_en for p in s.exec(select(Product)).all()}
+            for card in all_cards:
+                lines = s.exec(
+                    select(OrderLine)
+                    .where(
+                        OrderLine.order_id == card["order_id"],
+                        OrderLine.version == card.get("version", 0),
+                    )
+                    .order_by(OrderLine.line_no.asc())
+                ).all()
+                if lines:
+                    card["items_summary"] = ", ".join(
+                        f"{ln.display_qty} {ln.display_unit} {products.get(ln.sku, ln.sku)}".strip()
+                        for ln in lines
+                    )
+                    if card.get("total_paisa") is None:
+                        card["total_paisa"] = sum(ln.line_total_paisa for ln in lines)
+    return {"columns": columns}
 
 
 @router.post("/orders/{order_id}/status")
@@ -66,17 +101,98 @@ async def update_order_status(order_id: str, body: StatusUpdateBody) -> dict[str
         _publish_result(result)
     else:
         publish(DomainEvent("order_updated", {"order_id": order_id, "status": body.status}))
+
+    with Session(get_engine()) as s:
+        order = s.get(Order, order_id)
+        if order and order.channel == "baileys":
+            cust = s.get(Customer, order.customer_id)
+            if cust and cust.phone_e164:
+                from backend.app.channels.baileys import send_baileys
+                from backend.app.channels.base import OutgoingMessage
+
+                status_labels = {
+                    "confirmed": f"Order {order_id} confirm ho gaya hai. Kuch aur chahiye to bata dein.",
+                    "packed": f"Order {order_id} pack ho gaya hai aur jald nikal raha hai.",
+                    "delivered": f"Order {order_id} deliver ho gaya hai. Shukriya!",
+                }
+                msg_text = status_labels.get(
+                    body.status, f"Order {order_id} status updated: {body.status}"
+                )
+                await send_baileys(OutgoingMessage(to_e164=cust.phone_e164, text=msg_text))
+
     return {"ok": True, "order_id": order_id, "status": body.status, "flags": result.flags}
 
 
 @router.get("/orders/{order_id}")
 async def get_order_detail(order_id: str) -> dict[str, Any]:
-    return queries.get_order_detail(order_id)
+    detail = queries.get_order_detail(order_id)
+    if detail.get("versions") or detail.get("lines"):
+        return detail
+    # Fallback until U9 implements queries.get_order_detail()
+    with Session(get_engine()) as s:
+        order = s.get(Order, order_id)
+        if order is None:
+            raise HTTPException(status_code=404, detail="Order not found")
+        versions = s.exec(
+            select(OrderVersion).where(OrderVersion.order_id == order_id).order_by(OrderVersion.version.asc())
+        ).all()
+        lines = s.exec(
+            select(OrderLine)
+            .where(OrderLine.order_id == order_id, OrderLine.version == order.current_version)
+            .order_by(OrderLine.line_no.asc())
+        ).all()
+        products = {p.sku: p.name_en for p in s.exec(select(Product)).all()}
+        messages = s.exec(
+            select(Message).where(Message.customer_id == order.customer_id).order_by(Message.created_at.asc())
+        ).all()
+        moves = s.exec(select(StockMove).where(StockMove.order_id == order_id)).all()
+        ledger = s.exec(select(LedgerEntry).where(LedgerEntry.order_id == order_id)).all()
+        latest_ver = versions[-1] if versions else None
+        return {
+            "order_id": order.id,
+            "status": order.status,
+            "current_version": order.current_version,
+            "versions": [_serialize(v) for v in versions],
+            "lines": [
+                {
+                    **_serialize(ln),
+                    "name": products.get(ln.sku, ln.sku),
+                    "qty_display": f"{ln.display_qty} {ln.display_unit}",
+                }
+                for ln in lines
+            ],
+            "messages": [_serialize(m) for m in messages],
+            "stock_moves": [_serialize(mv) for mv in moves],
+            "ledger": [_serialize(le) for le in ledger],
+            "diff": (latest_ver.diff_json or {}) if latest_ver else {},
+        }
 
 
 @router.get("/decisions")
 async def list_decisions(status: str = Query(default="open")) -> dict[str, Any]:
-    return {"decisions": queries.list_decisions(status=status)}
+    items = queries.list_decisions(status=status)
+    if items:
+        return {"decisions": items}
+    # Fallback until U9 implements queries.list_decisions()
+    with Session(get_engine()) as s:
+        rows = s.exec(
+            select(Decision).where(Decision.status == status).order_by(Decision.created_at.desc())
+        ).all()
+        return {
+            "decisions": [
+                {
+                    "id": d.id,
+                    "order_id": d.order_id,
+                    "customer_id": d.customer_id,
+                    "reason": d.kind,
+                    "status": d.status,
+                    "flags": d.flags or [],
+                    "text_redacted": d.summary_redacted,
+                    "created_at": d.created_at.isoformat(),
+                }
+                for d in rows
+            ]
+        }
 
 
 @router.post("/decisions/{decision_id}/approve")
@@ -111,7 +227,37 @@ async def reply_decision(decision_id: int, body: ReplyBody) -> dict[str, Any]:
 
 @router.get("/stock")
 async def get_stock() -> dict[str, Any]:
-    return {"items": queries.get_stock()}
+    items = queries.get_stock()
+    if items:
+        return {"items": items}
+    # Fallback until U9 implements queries.get_stock()
+    with Session(get_engine()) as s:
+        products = s.exec(select(Product).where(Product.active.is_(True)).order_by(Product.name_en)).all()
+        stock_rows = s.exec(
+            select(StockMove.sku, func.coalesce(func.sum(StockMove.delta_base), 0)).group_by(StockMove.sku)
+        ).all()
+        avail_map = {sku: int(total) for sku, total in stock_rows}
+        result: list[dict[str, Any]] = []
+        for p in products:
+            avail_base = avail_map.get(p.sku, 0)
+            divisor = p.base_per_sale_unit or 1
+            qty = round(avail_base / divisor, 2)
+            if qty == int(qty):
+                qty = int(qty)
+            latest_price = s.exec(
+                select(Price).where(Price.sku == p.sku).order_by(Price.effective_from.desc(), Price.id.desc())
+            ).first()
+            status = "OUT" if avail_base <= 0 else ("LOW" if avail_base <= p.reorder_level_base else "OK")
+            result.append({
+                "sku": p.sku,
+                "name": p.name_en,
+                "unit": p.sale_unit,
+                "stock_qty": qty,
+                "low_stock_threshold": p.reorder_level_base / divisor,
+                "status": status,
+                "price_paisa": latest_price.price_paisa if latest_price else None,
+            })
+        return {"items": result}
 
 
 @router.get("/summary")

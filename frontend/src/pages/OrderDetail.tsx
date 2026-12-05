@@ -143,7 +143,7 @@ export function OrderDetail({ orderId, onNavigate }: OrderDetailProps) {
                 <span className="font-semibold text-[#17191d]">
                   {String(m.direction || 'msg')}:{' '}
                 </span>
-                <span className="text-[#626773]">{String(m.text_redacted || '')}</span>
+                <span className="text-[#626773]">{String(m.text || m.text_redacted || '')}</span>
               </div>
             ))
           )}

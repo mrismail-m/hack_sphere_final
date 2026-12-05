@@ -8,6 +8,7 @@ export interface BoardCard {
   phone_masked: string | null;
   version: number;
   total_paisa: number | null;
+  items_summary?: string | null;
   payment_mode: string | null;
   flags: string[];
   channel: string;
@@ -23,10 +24,23 @@ export type BoardColumns = {
 };
 
 export interface DecisionItem {
-  id: number;
-  order_id: string | null;
-  customer_id: string | null;
-  reason: string;
+  id?: number;
+  decision_id?: number;
+  order_id?: string | null;
+  order?: {
+    order_id: string;
+    status: string;
+    total_paisa: number;
+    payment_mode?: string | null;
+  } | null;
+  customer_id?: string | null;
+  customer?: {
+    customer_id: string;
+    name?: string | null;
+    phone_masked?: string | null;
+  } | null;
+  reason?: string;
+  kind?: string;
   status: string;
   flags?: string[];
   text_redacted?: string | null;
@@ -38,7 +52,10 @@ export interface StockItem {
   sku: string;
   name: string;
   unit?: string;
-  stock_qty: number;
+  sale_unit?: string;
+  stock_qty?: number;
+  available_base?: number;
+  available_display?: string;
   low_stock_threshold?: number;
   status: 'OK' | 'LOW' | 'OUT' | string;
   price_paisa?: number;
