@@ -73,6 +73,7 @@ class Turn:
         self.touched: set[str] = set()
         self.text: str | None = ctx.raw_text
         self.replace_existing = False
+        self.owner_override = False  # set by owner actions: owner already approved credit / a packed edit
 
     # ---------- helpers ----------
 
@@ -465,6 +466,8 @@ class Turn:
                 self.route_owner(flags, "credit", order, proposed={"action": "approve_credit", "total": total})
                 return
         credit = check_credit(self.s, self.customer, total, mode)
+        if not credit.ok and "OWNER_APPROVED_CREDIT" in (order.flags or []):
+            credit.ok = True  # the owner approved this credit in the dashboard (D-023)
         self.span("credit_check", {"total": total, "payment_mode": order.payment_mode},
                   {"ok": credit.ok, "balance_after": credit.balance_after_paisa})
         if not credit.ok:
@@ -677,7 +680,7 @@ class Turn:
             return
         total = reprice_draft(self.s, order.id)
         credit = check_credit(self.s, self.customer, total, order.payment_mode or "credit")
-        if not credit.ok:
+        if not credit.ok and "OWNER_APPROVED_CREDIT" not in (order.flags or []):
             self.summarize(order)
             return
         version = order.current_version + 1
@@ -694,6 +697,10 @@ class Turn:
         self.set_convo("idle")
         self.s.flush()
         self.span("confirmation_gate", {"order_id": order.id}, {"version": version, "total": total})
+        from backend.app.domain.matching import confirm_owner_aliases
+
+        confirm_owner_aliases(self.s, self.ctx.customer_id, [(ln.source_text, ln.sku) for ln in lines
+                                                             if ln.match_method == "owner_alias"])
         self.say("order_confirmed", {"order_id": order.id, "version": version, "total": total},
                  attach=(order.id, version))
         skus = sorted({sku for sku, _ in moved})
@@ -925,13 +932,13 @@ class Turn:
     def edit_after_confirm(self, order: Order, edits: list[dict]) -> None:
         """FR-5.x: blocked once packed; else v+1 with only the affected lines re-priced, stock and ledger deltas."""
         self.touched.add(order.id)
-        if order.status in LOCKED:
+        if order.status in LOCKED and not self.owner_override:
             self.blocked(order, edits)
             return
         old = line_dicts(lines_of(self.s, order.id, order.current_version))
         new = {ln["sku"]: dict(ln) for ln in old}
         delivery = order.delivery_date
-        reason = "customer_edit"
+        reason = "owner_edit" if self.owner_override else "customer_edit"
         unresolved = []
         for e in edits:
             op = e.get("op")
@@ -941,7 +948,8 @@ class Turn:
                     unresolved.append(e)
                 else:
                     delivery = when
-                    reason = "delivery_change" if len(edits) == 1 else reason
+                    if len(edits) == 1 and not self.owner_override:
+                        reason = "delivery_change"
                 continue
             sku = self.target_sku(list(new), e.get("target"))
             if op == "remove":
@@ -1028,7 +1036,7 @@ class Turn:
         new_total = sum(ln["line_total_paisa"] for ln in new_lines)
         mode = order.payment_mode or "credit"
         credit = check_credit(self.s, self.customer, new_total, mode, old_total_paisa=old_total)
-        if not credit.ok:
+        if not credit.ok and not self.owner_override:
             self.route_owner(["CREDIT_LIMIT_EXCEEDED"], "credit", order,
                              proposed={"action": "apply_edit", "lines": new_lines, "total": new_total})
             return
@@ -1037,12 +1045,15 @@ class Turn:
                      if order.delivery_date else None, "delivery_after": delivery.isoformat() if delivery else None,
                      "undo_of": undo_of})
         v = old_v + 1
-        write_version(self.s, order.id, v, new_lines, reason, "customer", delivery, diff)
+        write_version(self.s, order.id, v, new_lines, reason, "owner" if self.owner_override else "customer",
+                      delivery, diff)
         moved = edit_moves(self.s, order.id, v, old_pairs, new_pairs)
         repost_edit(self.s, order.customer_id, order.id, old_v, old_total, v, new_total, mode)
         order.current_version = v
         order.delivery_date = delivery
-        self.set_status(order, "confirmed")
+        order.updated_at = utcnow()
+        self.s.add(order)
+        self.touched.add(order.id)  # status unchanged: confirmed stays confirmed, an owner edit keeps packed
         self.s.flush()
         balance = balance_paisa(self.s, order.customer_id)
         self.span("version_diff", {"order_id": order.id, "from": old_v, "to": v},
@@ -1054,7 +1065,7 @@ class Turn:
                  "balance_after": balance, "limit": self.customer.credit_limit_paisa,
                  "delivery_before": diff["delivery_before"], "delivery_after": diff["delivery_after"],
                  "undo": undo_of is not None}
-        if undo_of is None:
+        if undo_of is None and not self.owner_override:
             q = Q.enqueue(self.s, self.ctx.customer_id, order.id, Q.Issue(
                 "v2_ack", "v2_diff", facts, [Q.Opt("ok", "Theek hai"), Q.Opt("undo", "Undo")],
                 {"from_version": old_v}, affects_price=False))

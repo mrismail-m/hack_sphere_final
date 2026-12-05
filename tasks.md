@@ -143,7 +143,7 @@ Status legend: `[ ]` todo · `[~]` in progress (put your name) · `[x]` done (pu
 - **Refs:** FR-5.x, RB-3 (8 marks).
 
 ### U9 · Owner actions + correction learning + read models (M2, 12:00–12:05, finish in M3 if needed)
-- [ ] **Files:** `backend/app/domain/{engine,matching,queries}.py`, `tests/test_domain_owner.py`.
+- [x] **Files:** `backend/app/domain/{engine,matching,queries}.py`, `tests/test_domain_owner.py`.
 - **Do:**
   - `owner_approve/correct/reject`, `set_order_status` (guarded transitions, audit row via `safety/audit.py` when available).
   - Correction → alias rows (+1 / −1, customer scope, promotion to global after 2 customers) + `corrections` row.
@@ -429,3 +429,5 @@ Format: `- [ ] <from> → <to>: what, why (task ID)`. The owner ticks it when do
 
 - [ ] _(empty)_
 - [ ] Ubaid → Adeel: set `TurnContext.raw_text` (customer text or transcript) when calling the engine (D-031), so a typed "haan" can confirm and "haan lekin…" cannot; render the new `ask_what_change` key (U6)
+- [ ] Ubaid → Ismail: owner actions (`owner_approve/correct/reject`) return `DomainResult.replies` for the decision's customer; each plan has `facts["customer_id"]` — render and send them to that customer, and `publish()` the events. `owner_correct` takes `{"alias": text, "sku": right_sku, "wrong_sku": optional, "delivery_date": optional ISO, "reply": optional text}`. `set_order_status` refuses illegal moves with flag `ILLEGAL_TRANSITION` (order unchanged). Read models are live: `get_order_detail`, `list_decisions`, `get_stock`, `get_daily_summary` (U9)
+- [ ] Ubaid → Adeel: owner actions call `backend.app.safety.audit.record(actor=, action=, entity=, entity_id=, before=, after=, reason=)` when that module exists (hash-chained insert into `audit_log`); please expose that name, or tell me yours (U9)

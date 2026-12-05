@@ -1,6 +1,6 @@
 """Domain engine contract (agents.md §4.3): the only entry points the pipeline, channels and owner API call.
 
-handle_extraction / handle_interactive are real (U6). Owner actions are stubs until U9; signatures are frozen.
+Customer turns run in flow.py, owner actions in owner.py. Signatures are frozen.
 """
 from __future__ import annotations
 
@@ -14,7 +14,9 @@ from backend.app.config import get_settings
 from backend.app.db import get_engine, immediate_session
 from backend.app.domain import matching
 from backend.app.domain.contracts import DomainEvent, DomainResult, Option, ReplyPlan, TurnContext  # noqa: F401
+from backend.app.domain import owner
 from backend.app.domain.flow import Turn
+from backend.app.domain.owner import OwnerAction
 from backend.app.importer.schemas import mask_phone
 from backend.app.models import Customer
 
@@ -23,6 +25,7 @@ if TYPE_CHECKING:
 
 
 def _echo(text: str) -> DomainResult:
+    """Fixed reply plan; teammates' channel tests use it as a stand-in engine result."""
     return DomainResult(replies=[ReplyPlan("echo", {"text": text})], events=[], flags=[])
 
 
@@ -60,21 +63,28 @@ def handle_interactive(ctx: TurnContext, interactive_id: str) -> DomainResult:
     return _run(ctx, lambda t: t.run_interactive(interactive_id))
 
 
-# owner actions (called by owner/api.py)
+# owner actions (called by owner/api.py). Replies go to the decision's customer: facts["customer_id"].
+def _owner(decision_id: int, actor: str, fn) -> DomainResult:
+    with immediate_session() as s:
+        action = OwnerAction(s, decision_id, actor)
+        return action.closed() or fn(action)
+
+
 def owner_approve(decision_id: int, actor: str) -> DomainResult:
-    return _echo(f"approved {decision_id}")
+    return _owner(decision_id, actor, lambda a: a.approve())
 
 
 def owner_correct(decision_id: int, correction: dict, actor: str) -> DomainResult:
-    return _echo(f"corrected {decision_id}")
+    return _owner(decision_id, actor, lambda a: a.correct(correction))
 
 
 def owner_reject(decision_id: int, actor: str, reason: str | None) -> DomainResult:
-    return _echo(f"rejected {decision_id}")
+    return _owner(decision_id, actor, lambda a: a.reject(reason))
 
 
 def set_order_status(order_id: str, status: str, actor: str) -> DomainResult:
-    return _echo(f"{order_id} -> {status}")
+    with immediate_session() as s:
+        return owner.set_status(s, order_id, status, actor)
 
 
 def candidate_names(text: str, customer_id: str, k: int = 10) -> list[str]:

@@ -262,3 +262,55 @@ def vocabulary_terms(session: Session) -> list[str]:
         terms += list((table.get(key) or {}).keys())
     terms += table.get("pack_words") or []
     return list(dict.fromkeys(t for t in terms if t))
+
+
+# ---------- owner-correction learning (arch §7.6, FR-7.6) ----------
+
+def learn_alias(session: Session, customer_id: str | None, alias_text: str, sku: str, wrong_sku: str | None,
+                actor: str) -> list[str]:
+    """Owner said "for this customer, X means this SKU": +1 alias for the SKU, -1 for the rejected one.
+
+    The same correction for 2 different customers is promoted to a global alias (source 'auto').
+    Returns what was learned, for the trace and the decision resolution.
+    """
+    norm = normalize(alias_text)
+    if not norm:
+        return []
+    key = phonetic_key(norm)
+    learned = []
+
+    def upsert(target_sku: str, weight: int, scope: str | None, source: str) -> None:
+        row = session.exec(select(Alias).where(Alias.alias_norm == norm, Alias.sku == target_sku,
+                                               Alias.customer_id == scope if scope else Alias.customer_id == None,  # noqa: E711
+                                               Alias.source != "catalog")).first()
+        if row is None:
+            session.add(Alias(alias_norm=norm, phonetic_key=key, sku=target_sku, customer_id=scope, source=source,
+                              weight=weight, hits=1, created_by=actor))
+        else:
+            row.weight, row.hits, row.source = weight, row.hits + 1, source
+            session.add(row)
+        learned.append(f"{'+' if weight > 0 else '-'}{norm}->{target_sku}@{scope or 'global'}")
+
+    upsert(sku, 1, customer_id, "owner")
+    if wrong_sku and wrong_sku != sku:
+        upsert(wrong_sku, -1, customer_id, "owner")
+    session.flush()
+    teachers = {a.customer_id for a in session.exec(select(Alias).where(
+        Alias.alias_norm == norm, Alias.sku == sku, Alias.source == "owner", Alias.weight > 0,
+        Alias.customer_id != None)).all()}  # noqa: E711
+    if len(teachers) >= 2:
+        upsert(sku, 1, None, "auto")
+    return learned
+
+
+def confirm_owner_aliases(session: Session, customer_id: str, used: list[tuple[str | None, str]]) -> None:
+    """Each confirmed order that used an owner alias makes it stronger (hits -> bigger bonus, arch §7.3)."""
+    for source_text, sku in used:
+        norm = normalize(source_text or "")
+        for a in session.exec(select(Alias).where(Alias.sku == sku, Alias.source.in_(("owner", "auto")),
+                                                  Alias.weight > 0,
+                                                  or_(Alias.customer_id == customer_id, Alias.customer_id == None))  # noqa: E711
+                              ).all():
+            if a.alias_norm and a.alias_norm in norm:
+                a.hits += 1
+                session.add(a)
