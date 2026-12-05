@@ -21,6 +21,7 @@ from backend.app.pipeline.extract import extract_text
 from backend.app.pipeline.ingest import claim_message, finish_message
 from backend.app.pipeline.langdetect import detect_language
 from backend.app.pipeline.media import prepare_media
+from backend.app.replies.phrasing import phrase
 from backend.app.replies.render import render
 from backend.app.safety.ratelimit import RateLimiter
 from backend.app.safety.redact import redact
@@ -56,9 +57,10 @@ def _rate_limiter() -> RateLimiter:
     return RateLimiter(thresholds()["rate_limit"]["msgs_per_min"], 60)
 
 
-def _record_inbound(msg: IncomingMessage, customer_id: str) -> tuple[list[str], list[str]]:
+def _record_inbound(msg: IncomingMessage, customer_id: str) -> tuple[list[str], list[str], str | None]:
     with Session(get_engine()) as session:
         customer = session.get(Customer, customer_id)
+        preferred_language = customer.lang_pref if customer else None
         private_values = [msg.sender_e164]
         if customer is not None and customer.name:
             private_values.append(customer.name)
@@ -79,7 +81,16 @@ def _record_inbound(msg: IncomingMessage, customer_id: str) -> tuple[list[str], 
             provider_msg_id=redact(msg.provider_msg_id),
         ))
         session.commit()
-    return [turn for turn in reversed(previous) if turn is not None], private_values
+    return [turn for turn in reversed(previous) if turn is not None], private_values, preferred_language
+
+
+def _remember_language(customer_id: str, language: str) -> None:
+    with Session(get_engine()) as session:
+        customer = session.get(Customer, customer_id)
+        if customer is not None and customer.lang_pref != language:
+            customer.lang_pref = language
+            session.add(customer)
+            session.commit()
 
 
 def _conversation(customer_id: str) -> tuple[str | None, str | None, list[str]]:
@@ -117,8 +128,9 @@ async def process_message(msg: IncomingMessage) -> None:
         lock = _locks.setdefault(pid, asyncio.Lock())
         async with lock:
             customer_id, _ = engine.resolve_customer(msg.sender_e164, msg.channel)
-            recent_turns, private_values = _record_inbound(msg, customer_id)
-            language = detect_language(msg.text or "").primary_language
+            recent_turns, private_values, preferred_language = _record_inbound(msg, customer_id)
+            language = (detect_language(msg.text).primary_language if msg.text else
+                        preferred_language or "roman_urdu")
             context = engine.TurnContext(
                 customer_id=customer_id, channel=msg.channel, trace_id=trace_id,
                 language=language, now=msg.ts, input_type=msg.type,
@@ -142,6 +154,8 @@ async def process_message(msg: IncomingMessage) -> None:
                     result = engine.DomainResult([engine.ReplyPlan("sorry_retry", {})], [], [])
                 else:
                     context.language = parsed.detection.primary_language
+                    if preferred_language != context.language:
+                        _remember_language(customer_id, context.language)
                     extraction = parsed.extraction
                     if parsed.flags:
                         extraction = extraction.model_copy(update={
@@ -165,7 +179,8 @@ async def process_message(msg: IncomingMessage) -> None:
             tracer.code_span(trace_id, "domain_result", None, None, result.flags)
             status = "processed"
             for plan in result.replies:
-                reply = render(plan, msg.sender_e164, context.language)
+                reply = render(plan, msg.sender_e164, context.language, trace_id=trace_id)
+                reply = await phrase(plan, reply, context.language, trace_id)
                 reply.reply_for_msg_id = msg.provider_msg_id
                 async with tracer.span(trace_id, "send_reply") as send_span:
                     sent = await outbound.send(reply)

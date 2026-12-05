@@ -97,6 +97,15 @@ def test_sim_is_not_accessible_through_an_external_hostname(monkeypatch):
 
 
 def test_sim_real_domain_can_deliver_the_starter_retry(monkeypatch):
+    async def unrecognized(router, trace_id, text, **kwargs):
+        extraction = Extraction(
+            transcript=None, intent="unclear", intent_confidence=0,
+            lines=[], edits=[], answer_to_pending=None, payment_hint="unknown",
+            stated_amount_rs=None, language="english",
+        )
+        return TextExtraction(extraction, detect_language(text), text, ())
+
+    monkeypatch.setattr("backend.app.pipeline.orchestrator.extract_text", unrecognized)
     monkeypatch.setattr(get_settings(), "channels", "sim")
     with TestClient(app, base_url="http://localhost", client=("127.0.0.1", 9123)) as client:
         phone = client.get("/sim/session").json()["new_number"]

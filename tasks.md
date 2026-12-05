@@ -219,7 +219,7 @@ Status legend: `[ ]` todo · `[~]` in progress (put your name) · `[x]` done (pu
 - **Refs:** ENG-4, FR-6.3 (transport), M1.
 
 ### A5 · Templates, render, reply validator (M1–M2, 11:15–11:35)
-- [ ] **Files:** `backend/app/replies/{templates,render,validator,phrasing}.py`, `tests/test_replies.py`.
+- [x] **Files:** `backend/app/replies/{templates,render,validator,phrasing}.py`, `tests/test_replies.py`.
 - **Do:**
   - Every key in the template key registry (below), in Roman Urdu (default), English and Urdu, using WhatsApp formatting (arch §12.1, §14.2).
   - Options → buttons (≤ 3) / list (4–10), enforcing all Meta length limits.
