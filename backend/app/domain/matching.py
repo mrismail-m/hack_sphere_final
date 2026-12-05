@@ -29,7 +29,7 @@ class Candidate:
     price_paisa: int | None
     in_stock: bool
     exact: bool = False           # a catalog alias matched
-    specific: bool = False        # ...and that alias belongs to this SKU only ("basmati", "olpers")
+    specific: bool = False        # ...and that alias belongs to this SKU only (a variant or brand word)
     owner_customer: float = 0.0   # owner-correction bonus, this customer
     owner_global: float = 0.0
     negative: bool = False        # owner said "not this one" for this alias
@@ -126,7 +126,7 @@ def _candidates(session: Session, item: str, customer_id: str) -> tuple[dict[str
     for sku in list(cands):
         if cands[sku].negative:
             del cands[sku]
-    # A phrase token explained by a candidate's own name also counts ("fresh" in "Farm Fresh Eggs").
+    # A phrase token found in a candidate's own product name also counts as explained.
     for c in cands.values():
         explained |= _keys(c.name)
     edge = {phonetic_key(w) for w in EDGE_WORDS}
@@ -178,7 +178,7 @@ def match_item(session: Session, item: str, customer_id: str, brand: str | None 
     if brand:
         b = normalize(brand)
         branded = {s: c for s, c in cands.items() if _keys(b) <= _keys(c.name) or _fuzzy(b, c.name) >= 85}
-        if not branded:  # brand alone may be an alias ("Olper's")
+        if not branded:  # the brand word may itself be a catalog alias
             branded = {s: c for s, c in _candidates(session, brand, customer_id)[0].items() if s in cands} or {}
         if branded:
             cands = branded

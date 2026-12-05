@@ -125,7 +125,7 @@ def split_aliases(text: str) -> list[str]:
 
 
 def normalize_phone(text: str) -> str:
-    """Any Pakistani/international format -> E.164, e.g. '+92-300-5550192' / '0300 5550192' -> '+923005550192'."""
+    """Any Pakistani/international format -> E.164, e.g. '+92-321-1234567' / '0321 1234567' -> '+923211234567'."""
     raw = text.strip()
     digits = re.sub(r"\D", "", raw)
     if raw.startswith("+"):
@@ -146,7 +146,7 @@ def normalize_phone(text: str) -> str:
 
 
 def mask_phone(e164: str) -> str:
-    """'+923005550192' -> '+92-300-***-0192' (agents.md §5.7)."""
+    """'+923211234567' -> '+92-321-***-4567' (agents.md §5.7)."""
     if e164.startswith("+92") and len(e164) == 13:
         return f"+92-{e164[3:6]}-***-{e164[-4:]}"
     return e164[:4] + "***" + e164[-4:]

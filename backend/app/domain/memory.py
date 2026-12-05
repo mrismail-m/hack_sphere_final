@@ -81,7 +81,7 @@ def repeat_usual(session: Session, customer_id: str) -> list[HistoryLine]:
 
 
 def history_ref(session: Session, customer_id: str, skus: set[str]) -> HistoryLine | None:
-    """Line-level reference ("wohi doodh jo pichli baar liya tha"): the most recent purchase of any SKU in
+    """Line-level reference ("the X I bought last time"): the most recent purchase of any SKU in
     the matched group, with that order's quantity."""
     for order in past_orders(session, customer_id):
         for ln in order_lines(session, order):
