@@ -9,7 +9,6 @@ import logging
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timezone
-from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +22,7 @@ from backend.app.domain.engine import customer_pid
 from backend.app.domain.ids import next_order_id
 from backend.app.domain.ledger import balance_paisa
 from backend.app.domain.normalizer import normalize, phonetic_key
-from backend.app.domain.pricing import current_price_paisa
+from backend.app.domain.pricing import current_price_paisa, price_order
 from backend.app.domain.stock import available_base
 from backend.app.importer.schemas import (
     CustomerIn, OrderHistoryIn, PriceUpdateIn, ProductIn, StockIn, UnitDef, mask_phone, normalize_phone, parse_bulk_rule,
@@ -366,15 +365,8 @@ def apply_customers(s: Session, rows, report: ImportReport) -> None:
         report.rows_ok += 1
 
 
-def _line_total(qty_base: int, unit_price_paisa: int, base_per_sale_unit: int) -> int:
-    """Half-up per line to whole rupees (D-028)."""
-    step = get_settings().round_line_to
-    raw = Decimal(qty_base) * unit_price_paisa / base_per_sale_unit
-    return int((raw / step).quantize(Decimal(1), rounding=ROUND_HALF_UP) * step)
-
-
 def apply_order_history(s: Session, rows, report: ImportReport) -> None:
-    """Past orders become delivered v1 orders, so "same as last time" works. Priced at today's base price
+    """Past orders become delivered v1 orders, so "same as last time" works. Priced with today's rules
     (the files carry no historical prices). Re-importing the same file does not duplicate orders."""
     today = datetime.now(timezone.utc).date()
     baskets: dict[tuple[str, date], list[tuple[int, Product, OrderHistoryIn, int]]] = defaultdict(list)
@@ -409,14 +401,12 @@ def apply_order_history(s: Session, rows, report: ImportReport) -> None:
                       created_at=when, updated_at=when)
         s.add(order)
         s.flush()
-        total = 0
-        for n, (_, product, item, qty_base) in enumerate(lines, start=1):
-            price = current_price_paisa(s, product.sku) or 0
-            line_total = _line_total(qty_base, price, product.base_per_sale_unit)
-            total += line_total
+        priced, total = price_order(s, [(p.sku, q) for _, p, _, q in lines])
+        for n, ((_, product, item, qty_base), pl) in enumerate(zip(lines, priced), start=1):
             s.add(OrderLine(order_id=order.id, version=1, line_no=n, sku=product.sku, qty_base=qty_base,
                             display_qty=item.qty, display_unit=item.unit or product.sale_unit,
-                            unit_price_paisa=price, line_total_paisa=line_total, source_text=None,
+                            unit_price_paisa=pl.unit_price_paisa, pricing_rule=pl.pricing_rule,
+                            line_total_paisa=pl.line_total_paisa, source_text=None,
                             match_method="history", price_locked_at=when))
         s.add(OrderVersion(order_id=order.id, version=1, reason="initial", subtotal_paisa=total,
                            total_paisa=total, created_by="import", created_at=when))

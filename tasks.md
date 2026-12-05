@@ -85,7 +85,7 @@ Status legend: `[ ]` todo · `[~]` in progress (put your name) · `[x]` done (pu
 - **Refs:** FR-2.2, FR-3.x, RB-2.
 
 ### U5 · Pricing, stock, credit, ledger (M1, 10:45–11:05)
-- [ ] **Files:** `backend/app/domain/{pricing,stock,credit,ledger}.py`, `tests/test_domain_pricing.py`.
+- [x] **Files:** `backend/app/domain/{pricing,stock,credit,ledger}.py`, `tests/test_domain_pricing.py`.
 - **Do:** architecture §9.1 rules. Integer paisa, bulk on all units (D-012), piece pricing, half-up line rounding (D-028), substitute diff, stock = Σ moves, credit check, ledger entries + balance derivation.
 - **Acceptance (pytest):**
   - The seed scenario totals Rs 1,450: rice 2 kg + 1.5 dozen eggs + 1 Tarang. Credit after it is 2,650 ≤ 5,000.
