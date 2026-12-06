@@ -47,6 +47,8 @@ npm --prefix frontend run build
 python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 ```
 
+If Uvicorn reports `Accept failed on a socket` on Windows, append `--loop asyncio:SelectorEventLoop` to the startup command.
+
 ### Try an order
 
 1. Open the [chat simulator](http://127.0.0.1:8000/sim) and select a seeded customer. Send `2 kg basmati chawal aur 1 dozen anday`, record a voice note, or upload a photo of a shopping list.
